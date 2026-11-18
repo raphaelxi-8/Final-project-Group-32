@@ -32,7 +32,8 @@ DEFAULT_SETTINGS = {
     "notifications": True,
     "notify_time": "20:00",
     "name": "",               # 第一次開啟 App 時由使用者自己輸入
-    "avatar": "panda",        # panda / photo
+    "avatar": "panda",        # panda / photo / custom(使用者上傳的照片)
+    "avatar_photo": "",       # 上傳的頭像檔名(放在 photos/);由 avatar_data 設定
     "theme": "light",         # light / dark
     "language": "zh",         # zh / en
     "tutorial_done": False,
@@ -40,7 +41,7 @@ DEFAULT_SETTINGS = {
     "monthly_budget": 0,      # 每月預算(NT$),0 = 未設定
     "expense_categories": [], # 使用者自己新增的支出類別
 }
-AVATARS = ("panda", "photo")
+AVATARS = ("panda", "photo", "custom")
 THEMES = ("light", "dark")
 LANGUAGES = ("zh", "en")
 FONT_SIZES = ("small", "standard", "large")
@@ -535,10 +536,13 @@ def _categories(value):
 
 
 def set_settings(d):
-    """只更新有送來的欄位"""
+    """只更新有送來的欄位。
+    頭像照片用 avatar_data(圖片的 data URL)上傳,會自動把 avatar 設成 custom。"""
     s = get_settings()
+    d = dict(d)
+    avatar_data = d.pop("avatar_data", None)
     for key, value in d.items():
-        if key not in DEFAULT_SETTINGS:
+        if key not in DEFAULT_SETTINGS or key == "avatar_photo":
             raise ValueError(f"Unknown setting: {key}")
         if key in ("notifications", "tutorial_done"):
             if not isinstance(value, bool):
@@ -562,7 +566,22 @@ def set_settings(d):
         elif key == "expense_categories":
             value = _categories(value)
         s[key] = value
-    _kv_set("settings", json.dumps(s, ensure_ascii=False))
+
+    old_photo = s["avatar_photo"]
+    new_photo = _save_photo(avatar_data) if avatar_data else ""
+    if new_photo:
+        s["avatar"], s["avatar_photo"] = "custom", new_photo
+    elif s["avatar"] != "custom":
+        s["avatar_photo"] = ""                 # 換回熊貓 / 照片時,刪掉上傳的頭像
+    elif not old_photo:
+        raise ValueError("Please choose a photo")
+    try:
+        _kv_set("settings", json.dumps(s, ensure_ascii=False))
+    except Exception:
+        _delete_photo(new_photo)
+        raise
+    if old_photo and old_photo != s["avatar_photo"]:
+        _delete_photo(old_photo)
     return s
 
 
@@ -580,10 +599,11 @@ def get_all(day=None):
 
 
 def reset_all():
+    avatar_photo = get_settings()["avatar_photo"]
     with connect() as conn:
         photos = [r["photo_path"] for r in conn.execute(
             "SELECT photo_path FROM journals WHERE photo_path != ''")]
         for table in ("expenses", "tasks", "journals", "kv"):
             conn.execute(f"DELETE FROM {table}")
-    for name in photos:
+    for name in photos + [avatar_photo]:
         _delete_photo(name)

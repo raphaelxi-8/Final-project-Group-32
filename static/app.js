@@ -276,13 +276,16 @@
     notifOff: async () => { await API.setSettings({ notifications: false }); render(); },
     pickAvatar: (a) => { state.draft.avatar = a; state.dirty = true; state.stack.pop(); render(); },
     saveProfile: async () => {
-      await save(() => API.setSettings({ name: state.draft.name, avatar: state.draft.avatar }));
-      clearForm(); state.stack.pop(); await render(); toast("saved");
+      const body = await profilePayload();
+      await save(() => API.setSettings(body));
+      forgetPreview(); clearForm(); state.stack.pop(); await render(); toast("saved");
     },
     deleteAll: () => modal("deleteAll", async () => { await API.resetAll(); clearForm(); toast("deleted"); askName(); }),
     setupAvatar: (a) => { state.draft.avatar = a; render(); },
     saveName: async () => {
-      const saved = await save(() => API.setSettings({ name: state.draft.name, avatar: state.draft.avatar }));
+      const body = await profilePayload();
+      const saved = await save(() => API.setSettings(body));
+      forgetPreview();
       setRoot(saved.tutorial_done ? "home" : "welcome");
       render();
     },
@@ -292,6 +295,17 @@
     skipTutorial: () => endTutorial(false),
     finishTutorialDone: () => { setRoot("home"); render(); },
   };
+
+  /** Name + avatar; a newly picked photo is sent as avatar_data (Python saves it). */
+  async function profilePayload() {
+    const d = state.draft, body = { name: d.name };
+    if (d.avatar === "custom" && state.file) body.avatar_data = await API.fileToDataURL(state.file);
+    else if (d.avatar !== "custom" || !d.preview) body.avatar = d.avatar;
+    return body;
+  }
+  function forgetPreview() {
+    if (state.draft && state.draft.preview) URL.revokeObjectURL(state.draft.preview);
+  }
 
   // ---------- events ----------
   document.addEventListener("click", (ev) => {
@@ -325,6 +339,16 @@
     if (what === "clDate" && ev.target.value) { ui.cl.date = ev.target.value; render(); }
     if (what === "notifTime" && ev.target.value) {
       await API.setSettings({ notifications: true, notify_time: ev.target.value }).catch(() => {}); render();
+    }
+    if (what === "avatarFile") {
+      const file = ev.target.files[0];
+      if (!file) return;
+      if (file.size > MAX_PHOTO) return toast("photo_too_large");
+      forgetPreview();
+      Object.assign(state.draft, { avatar: "custom", preview: URL.createObjectURL(file) });
+      state.file = file; state.dirty = true;
+      if (top().name === "avatars") state.stack.pop();     // back to the profile with the new photo
+      return render();
     }
     if (what === "photoFile") {
       const file = ev.target.files[0];

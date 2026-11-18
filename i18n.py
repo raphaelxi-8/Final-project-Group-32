@@ -145,7 +145,7 @@ ZH = {
     "profile_note": "暱稱與頭像會顯示在設定頁。",
     "save_changes": "儲存變更",
     "choose_avatar": "選擇頭像",
-    "choose_avatar_sub": "選擇熊貓或生活照片。",
+    "choose_avatar_sub": "選擇熊貓、生活照片，或上傳自己的照片。",
     "language_title": "Language",
     "language_sub": "選擇顯示語言",
     "language_note": "底部導覽保留英文標籤。",
@@ -258,6 +258,7 @@ ZH = {
     "data_counts": lambda t, e, j: f"{t} 個任務 · {e} 筆收支 · {j} 篇日記",
     # ---- Home
     "change_photo": "更換",
+    "upload_photo": "上傳自己的照片",
     "read_journal": "看日記 ›",
 }
 
@@ -367,7 +368,7 @@ EN.update({
     "profile_note": "Your nickname and avatar appear in Settings.",
     "save_changes": "Save changes",
     "choose_avatar": "Choose an avatar",
-    "choose_avatar_sub": "Pick the panda or a cozy photo.",
+    "choose_avatar_sub": "Pick the panda, a cozy photo, or upload your own.",
     "language_sub": "Choose a display language",
     "language_note": "The bottom navigation keeps its English labels.",
     "theme_sub": "Choose a comfortable look",
@@ -458,6 +459,7 @@ EN.update({
     "data_counts": lambda t, e, j: f"{t} tasks · {e} entries · {j} journals",
     "version": "Trackly 2.0 · Data is saved on this computer",
     "change_photo": "Change",
+    "upload_photo": "Upload your own",
     "read_journal": "Read ›",
 })
 
@@ -484,6 +486,7 @@ ERRORS_ZH = {
     "That category already exists": "已經有這個類別了。",
     "Too many categories (max 8)": "類別太多了（最多 8 個）。",
     "Unknown font size": "不支援這個字體大小。",
+    "Please choose a photo": "請選一張照片。",
 }
 FIELDS_ZH = {"Title": "標題", "Task name": "任務名稱", "Category": "類別", "Note": "備註",
              "Your thoughts": "日記內容", "Nickname": "暱稱", "Tag": "標籤", "Cover emoji": "封面表情"}

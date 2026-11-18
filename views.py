@@ -100,8 +100,35 @@ def exp_icon(cat):
     return f"{IMG}cat-{exp_group(cat).lower()}.png"
 
 
-def avatar_src(avatar):
+def avatar_src(avatar, photo_file="", preview=""):
+    """頭像圖片:剛選的預覽 > 上傳的照片 > 內建的熊貓 / 生活照"""
+    if preview:
+        return preview
+    if avatar == "custom" and photo_file:
+        return f"/photos/{photo_file}"
     return IMG + ("sample-photo.png" if avatar == "photo" else "panda-small.png")
+
+
+def avatar_choices(c, act):
+    """選頭像的格子:熊貓、生活照,再加一格「上傳自己的照片」"""
+    d = c.draft
+    current = d.get("avatar")
+    tiles = "".join(
+        f'<button data-act="{act}" data-arg="{a}" aria-pressed="{pressed(current == a)}">'
+        f'<img src="{avatar_src(a)}" alt="{a}"></button>' for a in ("panda", "photo"))
+    own = avatar_src("custom", c.settings["avatar_photo"], d.get("preview", ""))
+    has_own = own.startswith(("/photos/", "blob:"))
+    inner = (f'<img src="{esc(own)}" alt="">' if has_own
+             else f'<span class="upload-hint">📷<br>{esc(c.t("upload_photo"))}</span>')
+    tiles += (f'<label class="upload-tile" aria-pressed="{pressed(current == "custom")}">{inner}'
+              f'<input type="file" accept="image/jpeg,image/png,image/gif,image/webp" data-change="avatarFile" '
+              f'aria-label="{esc(c.t("upload_photo"))}"></label>')
+    return f'<div class="avatar-grid three">{tiles}</div>'
+
+
+def draft_avatar(c):
+    d = c.draft
+    return avatar_src(d.get("avatar"), c.settings["avatar_photo"], d.get("preview", ""))
 
 
 def valid_day(value, fallback):
@@ -805,7 +832,7 @@ def settings_screen(c, p):
     budget_label = f'${money(s["monthly_budget"])}' if s["monthly_budget"] else t("not_set")
     return f"""<div class="screen">
       <h1 class="page-title">{esc(t("settings"))}</h1><p class="subtitle">{esc(t("settings_sub"))}</p>
-      <button class="profile-card" data-act="go" data-arg="profile"><img class="avatar" src="{avatar_src(s["avatar"])}" alt="">
+      <button class="profile-card" data-act="go" data-arg="profile"><img class="avatar" src="{avatar_src(s["avatar"], s["avatar_photo"])}" alt="">
         <span><b>{esc(s["name"])}</b><small>{esc(t("edit_profile"))}</small></span></button>
       <h3 class="group">{esc(t("group_prefs"))}</h3>
       <div class="set-list">
@@ -847,7 +874,7 @@ def data_screen(c, p):
 def profile(c, p):
     t, d = c.t, c.draft
     return f"""<div class="screen">{title_row(t("profile"))}
-      <img class="avatar big" src="{avatar_src(d.get("avatar"))}" alt="">
+      <img class="avatar big" src="{esc(draft_avatar(c))}" alt="">
       <button class="btn soft" data-act="go" data-arg="avatars">{esc(t("change_avatar"))}</button>
       <label class="field-label" style="margin-top:36px">{esc(t("nickname"))}</label>
       <input class="box" data-bind="name" maxlength="20" value="{esc(d.get("name"))}">
@@ -857,11 +884,9 @@ def profile(c, p):
 
 def avatars(c, p):
     t = c.t
-    items = "".join(f'<button data-act="pickAvatar" data-arg="{a}" aria-pressed="{pressed(c.draft.get("avatar") == a)}">'
-                    f'<img src="{avatar_src(a)}" alt="{a}"></button>' for a in db.AVATARS)
     return (f'<div class="screen">{title_row(t("choose_avatar"), t.lang == "zh")}'
             f'<p class="note" style="margin-top:20px">{esc(t("choose_avatar_sub"))}</p>'
-            f'<div class="avatar-grid">{items}</div></div>')
+            f'{avatar_choices(c, "pickAvatar")}</div>')
 
 
 def _option_screen(c, title, sub, act, current, options, note):
@@ -911,16 +936,14 @@ def about(c, p):
 def name_setup(c, p):
     """第一次開啟:輸入自己的名字、選頭像(樣式沿用設計稿的 Profile 畫面)"""
     t, d = c.t, c.draft
-    avatars_html = "".join(
-        f'<button data-act="setupAvatar" data-arg="{a}" aria-pressed="{pressed(d.get("avatar") == a)}">'
-        f'<img src="{avatar_src(a)}" alt="{a}"></button>' for a in db.AVATARS)
+    avatars_html = avatar_choices(c, "setupAvatar")
     return f"""<div class="screen name-setup">
-      <img class="avatar big" src="{avatar_src(d.get("avatar"))}" alt="">
+      <img class="avatar big" src="{esc(draft_avatar(c))}" alt="">
       <h1>{esc(t("name_title"))}</h1>
       <p class="note">{esc(t("name_sub"))}</p>
       <input class="box" data-bind="name" maxlength="20" autocomplete="nickname" value="{esc(d.get("name"))}" placeholder="{esc(t("name_ph"))}">
       <label class="field-label">{esc(t("name_avatar"))}</label>
-      <div class="avatar-grid">{avatars_html}</div>
+      {avatars_html}
       <div class="form-actions">{primary(t("continue"), "saveName")}</div>
       <p class="note" style="text-align:center;margin-top:16px">{esc(t("name_hint"))}</p></div>"""
 
@@ -1031,7 +1054,7 @@ def initial_draft(kind, item_id=None, ui=None):
                 "title": "", "body": "", "tags": [], "photo": "", "photoUrl": "", "preview": "",
                 "removePhoto": False}
     if kind == "profile":
-        return {"name": c.settings["name"], "avatar": c.settings["avatar"]}
+        return {"name": c.settings["name"], "avatar": c.settings["avatar"], "preview": ""}
     raise ValueError("Unknown form")
 
 

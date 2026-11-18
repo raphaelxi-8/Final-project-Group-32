@@ -384,3 +384,46 @@ def test_budget_font_and_categories_settings(client):
     assert s["expense_categories"] == ["Coffee", "Books"]
     assert client.put("/api/settings", json={"monthly_budget": 0}).get_json()["monthly_budget"] == 0
     assert client.put("/api/settings", json={"monthly_budget": 99.5}).get_json()["monthly_budget"] == 99.5
+
+
+# ---------- profile photo ----------
+def test_upload_profile_photo(client, photo_dir):
+    s = client.put("/api/settings", json={"name": "阿明", "avatar_data": PNG_URL}).get_json()
+    assert s["avatar"] == "custom" and s["avatar_photo"].endswith(".png")
+    assert os.listdir(photo_dir) == [s["avatar_photo"]]
+    assert client.get(f"/photos/{s['avatar_photo']}").status_code == 200
+    # saving the profile again without a new photo keeps it
+    same = client.put("/api/settings", json={"name": "阿明", "avatar": "custom"}).get_json()
+    assert same["avatar_photo"] == s["avatar_photo"]
+
+
+def test_replace_and_remove_profile_photo(client, photo_dir):
+    first = client.put("/api/settings", json={"avatar_data": PNG_URL}).get_json()["avatar_photo"]
+    second = client.put("/api/settings", json={"avatar_data": PNG_URL}).get_json()["avatar_photo"]
+    assert first != second and os.listdir(photo_dir) == [second]      # old one deleted
+    s = client.put("/api/settings", json={"avatar": "panda"}).get_json()
+    assert s["avatar"] == "panda" and s["avatar_photo"] == "" and os.listdir(photo_dir) == []
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"avatar_data": "data:image/png;base64,!!!"}, "Invalid image data"),
+    ({"avatar_data": "data:image/bmp;base64," + PNG}, "Unsupported image type (use JPG, PNG, GIF or WEBP)"),
+    ({"avatar": "custom"}, "Please choose a photo"),
+    ({"avatar_photo": "../db.py"}, "Unknown setting: avatar_photo"),
+])
+def test_profile_photo_validation(client, photo_dir, bad, message):
+    r = client.put("/api/settings", json=bad)
+    assert r.status_code == 400 and r.get_json()["error"] == message
+    assert not os.path.exists(photo_dir) or os.listdir(photo_dir) == []
+
+
+def test_invalid_name_does_not_leave_photo(client, photo_dir):
+    r = client.put("/api/settings", json={"name": "", "avatar_data": PNG_URL})
+    assert r.status_code == 400 and os.listdir(photo_dir) == []
+
+
+def test_reset_deletes_profile_photo(client, photo_dir):
+    client.put("/api/settings", json={"avatar_data": PNG_URL})
+    client.post("/api/reset")
+    assert os.listdir(photo_dir) == []
+    assert client.get("/api/data").get_json()["settings"]["avatar"] == "panda"

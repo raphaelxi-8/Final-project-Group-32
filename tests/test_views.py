@@ -280,7 +280,7 @@ def test_new_user_must_pick_a_name(client):
     r = render(client, "home")
     assert r["needs_name"] is True
     draft = client.post("/ui/draft", json={"kind": "profile", "ui": UI}).get_json()
-    assert draft == {"name": "", "avatar": "panda"}
+    assert draft == {"name": "", "avatar": "panda", "preview": ""}
     html = render(client, "nameSetup", draft=draft)["html"]
     assert "嗨！該怎麼稱呼你？" in html and 'data-bind="name"' in html
     assert 'data-act="setupAvatar" data-arg="panda" aria-pressed="true"' in html
@@ -406,3 +406,23 @@ def test_toast_strings_sent_to_app(client):
 def test_tutorial_done_screen(client):
     html = render(client, "tutorialDone")["html"]
     assert "教學完成！" in html and html.count("<li>") == 8 and 'data-act="finishTutorialDone"' in html
+
+
+def test_avatar_choices_include_upload(client):
+    draft = client.post("/ui/draft", json={"kind": "profile", "ui": UI}).get_json()
+    for screen in ("nameSetup", "avatars"):
+        html = render(client, screen, draft=draft)["html"]
+        assert 'data-change="avatarFile"' in html and "上傳自己的照片" in html
+    # a freshly picked photo shows as a preview before saving
+    html = render(client, "profile", draft={**draft, "avatar": "custom", "preview": "blob:http://x/1"})["html"]
+    assert 'src="blob:http://x/1"' in html
+
+
+def test_uploaded_avatar_is_shown(client):
+    from tests.test_api import PNG_URL
+    s = client.put("/api/settings", json={"name": "阿明", "avatar_data": PNG_URL}).get_json()
+    url = f"/photos/{s['avatar_photo']}"
+    assert url in render(client, "settings")["html"]
+    draft = client.post("/ui/draft", json={"kind": "profile", "ui": UI}).get_json()
+    html = render(client, "avatars", draft=draft)["html"]
+    assert f'<label class="upload-tile" aria-pressed="true"><img src="{url}"' in html
