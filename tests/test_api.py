@@ -29,8 +29,8 @@ def task(**kw):
 
 
 def journal(**kw):
-    d = {"date": "2026-11-18", "mood": "😊", "title": "Good day",
-         "body": "Went hiking", "photo": "🌄"}
+    d = {"date": "2026-11-18", "mood": "happy", "title": "Good day",
+         "body": "Went hiking", "photo": "🌄", "tags": ["Study", "Coffee"]}
     d.update(kw)
     return d
 
@@ -41,10 +41,13 @@ def test_empty_data(client):
     assert r.status_code == 200
     data = r.get_json()
     assert data["expenses"] == [] and data["tasks"] == [] and data["journals"] == []
-    assert data["mood"] == "😊"
-    assert data["settings"] == {"notifications": True}
+    assert data["mood"] == ""
+    assert data["settings"]["notifications"] is True
+    assert data["settings"]["language"] == "zh" and data["settings"]["theme"] == "light"
+    assert set(data["summary"]) == {"day", "week", "month", "year"}
     assert data["summary"]["day"] == {"start": "2026-11-18", "end": "2026-11-18",
-                                      "income": 0, "expense": 0, "total": 0}
+                                      "income": 0, "expense": 0, "total": 0,
+                                      "categories": {}, "prev_expense": 0}
 
 
 def test_bad_day_param(client):
@@ -59,12 +62,12 @@ def test_non_json_body_rejected(client):
     assert r.get_json()["error"] == "Invalid request"
 
 
-def test_index_without_ui_file_is_404(client):
-    # static/index.html does not exist yet; this flips once the UI is added
-    if os.path.exists(os.path.join(os.path.dirname(__file__), "..", "static", "index.html")):
-        assert client.get("/").status_code == 200
-    else:
-        assert client.get("/").status_code == 404
+def test_ui_files_served(client):
+    assert client.get("/").status_code == 200
+    for name in ("api.js", "app.js"):
+        r = client.get(f"/static/{name}")
+        assert r.status_code == 200
+        r.close()
 
 
 # ---------- expenses ----------
@@ -124,11 +127,35 @@ def test_summary_day_week_month(client):
 
     s = client.get("/api/summary?day=2026-11-18").get_json()
     assert s["day"] == {"start": "2026-11-18", "end": "2026-11-18",
-                        "income": 500, "expense": 100, "total": 400}
+                        "income": 500, "expense": 100, "total": 400,
+                        "categories": {"Food": 100}, "prev_expense": 0}
     assert (s["week"]["start"], s["week"]["end"]) == ("2026-11-16", "2026-11-22")
     assert s["week"]["expense"] == 150 and s["week"]["total"] == 350
     assert (s["month"]["start"], s["month"]["end"]) == ("2026-11-01", "2026-11-30")
     assert s["month"]["expense"] == 180 and s["month"]["total"] == 320
+
+
+def test_year_categories_and_previous(client):
+    client.post("/api/expenses", json=expense(amount=100, category="Food", date="2026-11-18"))
+    client.post("/api/expenses", json=expense(amount=40, category="Transport", date="2026-11-18"))
+    client.post("/api/expenses", json=expense(amount=60, category="Food", date="2026-11-17"))  # yesterday
+    client.post("/api/expenses", json=expense(amount=9, category="Food", date="2025-12-31"))  # last year
+    client.post("/api/expenses", json=expense(amount=500, kind="income", date="2026-11-18"))
+    s = client.get("/api/summary?day=2026-11-18").get_json()
+    assert s["day"]["categories"] == {"Food": 100, "Transport": 40}   # income not counted
+    assert s["day"]["prev_expense"] == 60
+    assert (s["year"]["start"], s["year"]["end"]) == ("2026-01-01", "2026-12-31")
+    assert s["year"]["expense"] == 200 and s["year"]["prev_expense"] == 9
+
+
+def test_expense_time(client):
+    e = client.post("/api/expenses", json=expense(time="9:15")).get_json()
+    assert e["time"] == "09:15"
+    client.post("/api/expenses", json=expense(title="later", time="12:30"))
+    titles = [x["title"] for x in client.get("/api/data").get_json()["expenses"]]
+    assert titles == ["later", "Lunch"]          # same day: latest time first
+    r = client.post("/api/expenses", json=expense(time="25:00"))
+    assert r.get_json()["error"] == "Please enter a valid time"
 
 
 def test_month_end_february(client):
@@ -191,6 +218,23 @@ def test_journal_without_photo(client):
     assert r.status_code == 201
     j = r.get_json()
     assert j["photo"] == "🌄" and j["photo_url"] == ""
+    assert j["mood"] == "happy" and j["tags"] == ["Study", "Coffee"]
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"mood": "😊"}, "Please choose a mood"),
+    ({"tags": "Study"}, "Tags must be a list"),
+    ({"tags": ["a", "b", "c", "d", "e", "f"]}, "Too many tags (max 5)"),
+    ({"tags": ["x" * 21]}, "Tag is too long (max 20 characters)"),
+])
+def test_journal_mood_and_tags_validation(client, bad, message):
+    r = client.post("/api/journals", json=journal(**bad))
+    assert r.status_code == 400 and r.get_json()["error"] == message
+
+
+def test_journal_tags_optional(client):
+    j = client.post("/api/journals", json=journal(tags=[])).get_json()
+    assert j["tags"] == []
 
 
 def test_journal_photo_lifecycle(client, photo_dir):
@@ -253,29 +297,71 @@ def test_photo_path_traversal_blocked(client):
 
 # ---------- mood, settings, reset ----------
 def test_mood(client):
-    assert client.post("/api/mood", json={"date": "2026-11-18", "mood": "😄"}).get_json() == {"mood": "😄"}
-    assert client.get("/api/data?day=2026-11-18").get_json()["mood"] == "😄"
-    assert client.get("/api/data?day=2026-11-17").get_json()["mood"] == "😊"   # default
-    r = client.post("/api/mood", json={"date": "2026-11-18", "mood": "🍕"})
-    assert r.status_code == 400 and r.get_json()["error"] == "Unknown mood"
+    assert client.post("/api/mood", json={"date": "2026-11-18", "mood": "calm"}).get_json() == {"mood": "calm"}
+    assert client.get("/api/data?day=2026-11-18").get_json()["mood"] == "calm"
+    assert client.get("/api/data?day=2026-11-17").get_json()["mood"] == ""   # not chosen yet
+    r = client.post("/api/mood", json={"date": "2026-11-18", "mood": "😄"})
+    assert r.status_code == 400 and r.get_json()["error"] == "Please choose a mood"
 
 
-def test_settings(client):
-    assert client.put("/api/settings", json={"notifications": False}).get_json() == {"notifications": False}
-    assert client.get("/api/data").get_json()["settings"] == {"notifications": False}
-    r = client.put("/api/settings", json={"notifications": "no"})
-    assert r.status_code == 400
+def test_settings_partial_update(client):
+    s = client.put("/api/settings", json={"notifications": False}).get_json()
+    assert s["notifications"] is False and s["name"] == "小竹"
+    s = client.put("/api/settings", json={"name": " 阿明 ", "theme": "dark", "language": "en",
+                                          "avatar": "photo", "notify_time": "8:30",
+                                          "tutorial_done": True}).get_json()
+    assert s == {"notifications": False, "notify_time": "08:30", "name": "阿明", "avatar": "photo",
+                 "theme": "dark", "language": "en", "tutorial_done": True}
+    assert client.get("/api/data").get_json()["settings"] == s
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"notifications": "no"}, "notifications must be true or false"),
+    ({"theme": "pink"}, "Unknown theme"),
+    ({"language": "fr"}, "Unknown language"),
+    ({"avatar": "cat"}, "Unknown avatar"),
+    ({"name": ""}, "Nickname is required"),
+    ({"notify_time": ""}, "Please enter a valid time"),
+    ({"color": "red"}, "Unknown setting: color"),
+])
+def test_settings_validation(client, bad, message):
+    r = client.put("/api/settings", json=bad)
+    assert r.status_code == 400 and r.get_json()["error"] == message
+
+
+def test_old_database_is_upgraded(tmp_path, monkeypatch):
+    import sqlite3
+    import db
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+            amount REAL NOT NULL, category TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'expense',
+            date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
+        INSERT INTO expenses (title, amount, category, date) VALUES ('Old', 5, 'Food', '2026-01-01');
+        CREATE TABLE journals (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL,
+            mood TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+            emoji TEXT NOT NULL DEFAULT '', photo_path TEXT NOT NULL DEFAULT '');
+        INSERT INTO journals (date, mood, title, body) VALUES ('2026-01-01', '😊', 'Old', 'b');
+    """)
+    conn.commit(); conn.close()
+    monkeypatch.setattr(db, "DB_PATH", str(path))
+    monkeypatch.setattr(db, "PHOTO_DIR", str(tmp_path / "photos"))
+    db.init_db()
+    assert db.list_expenses()[0]["time"] == ""
+    assert db.list_journals()[0]["tags"] == []
 
 
 def test_reset_all(client, photo_dir):
     client.post("/api/expenses", json=expense())
     client.post("/api/tasks", json=task())
     client.post("/api/journals", json=journal(photo_data=PNG_URL))
-    client.post("/api/mood", json={"date": "2026-11-18", "mood": "😄"})
-    client.put("/api/settings", json={"notifications": False})
+    client.post("/api/mood", json={"date": "2026-11-18", "mood": "sad"})
+    client.put("/api/settings", json={"notifications": False, "name": "X"})
 
     assert client.post("/api/reset").get_json() == {"ok": True}
     data = client.get("/api/data?day=2026-11-18").get_json()
     assert data["expenses"] == [] and data["tasks"] == [] and data["journals"] == []
-    assert data["mood"] == "😊" and data["settings"] == {"notifications": True}
+    assert data["mood"] == "" and data["settings"]["notifications"] is True
+    assert data["settings"]["name"] == "小竹"
     assert os.listdir(photo_dir) == []

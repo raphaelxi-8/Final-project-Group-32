@@ -1,13 +1,13 @@
-"""Trackly 後端:用 Flask 提供介面(static/index.html)與資料 API。
+"""Trackly 後端:用 Flask 提供介面(由 views.py 產生畫面)與資料 API。
 執行方式:python app.py   然後用瀏覽器開啟 http://127.0.0.1:5050
 """
-import os
-
 from flask import Flask, jsonify, request, send_from_directory
 
 import db
+import views
 
-app = Flask(__name__, static_folder=None)
+# static/ 裡的 api.js、app.js、圖示等檔案會在 /static/... 提供
+app = Flask(__name__, static_folder="static", static_url_path="/static")
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024   # 上傳上限 16 MB
 db.init_db()
 
@@ -38,7 +38,25 @@ def too_large(e):
 # ---------- 頁面與照片 ----------
 @app.get("/")
 def index():
-    return send_from_directory(os.path.join(db.BASE_DIR, "static"), "index.html")
+    return views.shell()
+
+
+@app.post("/ui/render")
+def ui_render():
+    """app.js 要求畫某個畫面:回傳 HTML 與目前的主題、語言等資訊"""
+    data = body()
+    return jsonify(views.render(data.get("screen"), data.get("params"),
+                                data.get("ui"), data.get("draft")))
+
+
+@app.post("/ui/draft")
+def ui_draft():
+    """新增 / 編輯表單一開始的內容"""
+    data = body()
+    item_id = data.get("id")
+    if item_id is not None and not isinstance(item_id, int):
+        raise ValueError("Invalid id")
+    return jsonify(views.initial_draft(data.get("kind"), item_id, data.get("ui")))
 
 
 @app.get("/photos/<path:name>")

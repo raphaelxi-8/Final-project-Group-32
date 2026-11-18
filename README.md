@@ -10,8 +10,14 @@
 
 ## 檔案說明
 - `app.py`:Flask 路由(網頁 + API),只處理請求與回應
-- `db.py`:資料庫操作與輸入驗證(負責資料的人主要改這裡)
-- `static/index.html`:UI 負責人的 Trackly 介面(只在最底部加了連接後端的程式)
+- `db.py`:資料庫操作與輸入驗證
+- `views.py`:每個畫面的 HTML(依照 Figma 設計稿,用 Python 產生)
+- `i18n.py`:介面文字(繁體中文 / English)
+- `static/app.js`:手機上的小幫手,負責點擊、表單輸入與上傳照片
+- `static/api.js`:呼叫後端 API 的函式
+- `static/style.css`、`static/img/`:設計稿的顏色、字體與圖片
+- `tests/`:自動測試,執行 `python -m pytest`
+- `API.md`:API 說明
 
 ## 資料表
 - `expenses`:記帳(title、amount、category、kind=expense/income、date、note)

@@ -3,6 +3,7 @@
 只使用 Python 內建模組。
 """
 import base64
+import json
 import math
 import os
 import re
@@ -22,7 +23,23 @@ PHOTO_TYPES = {
     "image/gif": ".gif",
     "image/webp": ".webp",
 }
-MOODS = ["😄", "😊", "😌", "😔", "😴", "🥰", "🤔"]
+# 心情:開心 / 平靜 / 疲倦 / 難過(介面上顯示成表情或文字)
+MOODS = ["happy", "calm", "tired", "sad"]
+PERIODS = ("day", "week", "month", "year")
+
+# 設定的預設值;介面可只送要改的欄位
+DEFAULT_SETTINGS = {
+    "notifications": True,
+    "notify_time": "20:00",
+    "name": "小竹",
+    "avatar": "panda",        # panda / photo
+    "theme": "light",         # light / dark
+    "language": "zh",         # zh / en
+    "tutorial_done": False,
+}
+AVATARS = ("panda", "photo")
+THEMES = ("light", "dark")
+LANGUAGES = ("zh", "en")
 
 
 class NotFoundError(LookupError):
@@ -90,6 +107,15 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_tasks_date ON tasks(date);
         CREATE INDEX IF NOT EXISTS idx_journals_date ON journals(date);
         """)
+        # 舊資料庫升級:補上後來新增的欄位(已存在就略過)
+        _add_column(conn, "expenses", "time", "TEXT NOT NULL DEFAULT ''")
+        _add_column(conn, "journals", "tags", "TEXT NOT NULL DEFAULT ''")
+
+
+def _add_column(conn, table, column, definition):
+    cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 # ---------- 輸入驗證 ----------
@@ -142,6 +168,7 @@ def _expense_fields(d):
         kind,
         _date(d.get("date")),
         _text(d.get("note"), "Note", 200, required=False),
+        _time(d.get("time")),
     )
 
 
@@ -155,7 +182,7 @@ def _get_row(conn, table, row_id):
 def list_expenses():
     with connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM expenses ORDER BY date DESC, id DESC").fetchall()
+            "SELECT * FROM expenses ORDER BY date DESC, time DESC, id DESC").fetchall()
     return [dict(r) for r in rows]
 
 
@@ -163,8 +190,8 @@ def add_expense(d):
     fields = _expense_fields(d)
     with connect() as conn:
         cur = conn.execute(
-            "INSERT INTO expenses (title, amount, category, kind, date, note) "
-            "VALUES (?,?,?,?,?,?)", fields)
+            "INSERT INTO expenses (title, amount, category, kind, date, note, time) "
+            "VALUES (?,?,?,?,?,?,?)", fields)
         return dict(_get_row(conn, "expenses", cur.lastrowid))
 
 
@@ -174,7 +201,7 @@ def update_expense(expense_id, d):
         _get_row(conn, "expenses", expense_id)
         conn.execute(
             "UPDATE expenses SET title=?, amount=?, category=?, kind=?, date=?, "
-            "note=? WHERE id=?", fields + (expense_id,))
+            "note=?, time=? WHERE id=?", fields + (expense_id,))
         return dict(_get_row(conn, "expenses", expense_id))
 
 
@@ -185,7 +212,7 @@ def delete_expense(expense_id):
 
 
 def get_range(period, ref_day=None):
-    """回傳 (起日, 迄日)。period: day / week(週一到週日) / month"""
+    """回傳 (起日, 迄日)。period: day / week(週一到週日) / month / year"""
     ref = datetime.strptime(_date(ref_day), "%Y-%m-%d").date() if ref_day else date.today()
     if period == "day":
         start = end = ref
@@ -196,27 +223,50 @@ def get_range(period, ref_day=None):
         start = ref.replace(day=1)
         next_month = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
         end = next_month - timedelta(days=1)
+    elif period == "year":
+        start = ref.replace(month=1, day=1)
+        end = ref.replace(month=12, day=31)
     else:
-        raise ValueError("period must be day, week or month")
+        raise ValueError("period must be day, week, month or year")
     return start.isoformat(), end.isoformat()
 
 
+def _previous_day(period, start):
+    """上一個同類期間裡的某一天(用來比較「比昨天 / 上週…」)"""
+    d = datetime.strptime(start, "%Y-%m-%d").date() - timedelta(days=1)
+    return d.isoformat()
+
+
+def _period_sums(conn, start, end):
+    rows = conn.execute(
+        "SELECT kind, category, SUM(amount) AS s FROM expenses "
+        "WHERE date BETWEEN ? AND ? GROUP BY kind, category", (start, end)).fetchall()
+    income = expense = 0.0
+    categories = {}
+    for r in rows:
+        if r["kind"] == "income":
+            income += r["s"]
+        else:
+            expense += r["s"]
+            categories[r["category"]] = categories.get(r["category"], 0.0) + r["s"]
+    return income, expense, categories
+
+
 def summary(period, ref_day=None):
-    """該期間的 income(收入)、expense(支出)、total(結餘 = 收入 - 支出)"""
+    """該期間的 income(收入)、expense(支出)、total(結餘 = 收入 - 支出)、
+    categories(各類別支出)與 prev_expense(上一期支出,用來算增減百分比)"""
     start, end = get_range(period, ref_day)
+    prev_start, prev_end = get_range(period, _previous_day(period, start))
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT kind, SUM(amount) AS s FROM expenses "
-            "WHERE date BETWEEN ? AND ? GROUP BY kind", (start, end)).fetchall()
-    sums = {r["kind"]: r["s"] for r in rows}
-    income = sums.get("income", 0.0)
-    expense = sums.get("expense", 0.0)
+        income, expense, categories = _period_sums(conn, start, end)
+        _, prev_expense, _ = _period_sums(conn, prev_start, prev_end)
     return {"start": start, "end": end, "income": income,
-            "expense": expense, "total": income - expense}
+            "expense": expense, "total": income - expense,
+            "categories": categories, "prev_expense": prev_expense}
 
 
 def summary_all(ref_day=None):
-    return {p: summary(p, ref_day) for p in ("day", "week", "month")}
+    return {p: summary(p, ref_day) for p in PERIODS}
 
 
 # ---------- Check List ----------
@@ -321,19 +371,43 @@ def _delete_photo(name):
             os.remove(path)
 
 
+def _mood(value):
+    if value not in MOODS:
+        raise ValueError("Please choose a mood")
+    return value
+
+
+def _tags(value):
+    """標籤:最多 5 個,每個最多 20 字;存成以逗號分隔的字串"""
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, list):
+        raise ValueError("Tags must be a list")
+    tags = []
+    for t in value:
+        t = _text(t, "Tag", 20).replace(",", " ")
+        if t not in tags:
+            tags.append(t)
+    if len(tags) > 5:
+        raise ValueError("Too many tags (max 5)")
+    return ",".join(tags)
+
+
 def _journal_fields(d):
     return (
         _date(d.get("date")),
-        _text(d.get("mood"), "Mood", 8),
+        _mood(d.get("mood")),
         _text(d.get("title"), "Title", 80),
         _text(d.get("body"), "Your thoughts", 5000),
         _text(d.get("photo"), "Cover emoji", 8, required=False),
+        _tags(d.get("tags")),
     )
 
 
 def _journal_dict(row):
     return {"id": row["id"], "date": row["date"], "mood": row["mood"],
             "title": row["title"], "body": row["body"], "photo": row["emoji"],
+            "tags": [t for t in row["tags"].split(",") if t],
             "photo_url": f"/photos/{row['photo_path']}" if row["photo_path"] else ""}
 
 
@@ -350,8 +424,8 @@ def add_journal(d):
     try:
         with connect() as conn:
             cur = conn.execute(
-                "INSERT INTO journals (date, mood, title, body, emoji, photo_path) "
-                "VALUES (?,?,?,?,?,?)", fields + (photo_name,))
+                "INSERT INTO journals (date, mood, title, body, emoji, tags, photo_path) "
+                "VALUES (?,?,?,?,?,?,?)", fields + (photo_name,))
             return _journal_dict(_get_row(conn, "journals", cur.lastrowid))
     except Exception:
         _delete_photo(photo_name)
@@ -372,7 +446,7 @@ def update_journal(journal_id, d):
         with connect() as conn:
             conn.execute(
                 "UPDATE journals SET date=?, mood=?, title=?, body=?, emoji=?, "
-                "photo_path=? WHERE id=?", fields + (new_photo, journal_id))
+                "tags=?, photo_path=? WHERE id=?", fields + (new_photo, journal_id))
             result = _journal_dict(_get_row(conn, "journals", journal_id))
     except Exception:
         if new_photo != old_photo:
@@ -405,27 +479,50 @@ def _kv_set(key, value):
 
 
 def get_mood(day):
-    return _kv_get(f"mood:{day}", "😊")
+    """還沒選就回傳空字串"""
+    return _kv_get(f"mood:{day}", "")
 
 
 def set_mood(day, mood):
     day = _date(day)
     if mood not in MOODS:
-        raise ValueError("Unknown mood")
+        raise ValueError("Please choose a mood")
     _kv_set(f"mood:{day}", mood)
     return mood
 
 
 def get_settings():
-    return {"notifications": _kv_get("notifications", "1") == "1"}
+    try:
+        saved = json.loads(_kv_get("settings", "{}"))
+    except ValueError:
+        saved = {}
+    return {k: saved.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
 
 
 def set_settings(d):
-    value = d.get("notifications")
-    if not isinstance(value, bool):
-        raise ValueError("notifications must be true or false")
-    _kv_set("notifications", "1" if value else "0")
-    return get_settings()
+    """只更新有送來的欄位"""
+    s = get_settings()
+    for key, value in d.items():
+        if key not in DEFAULT_SETTINGS:
+            raise ValueError(f"Unknown setting: {key}")
+        if key in ("notifications", "tutorial_done"):
+            if not isinstance(value, bool):
+                raise ValueError(f"{key} must be true or false")
+        elif key == "notify_time":
+            value = _time(value)
+            if not value:
+                raise ValueError("Please enter a valid time")
+        elif key == "name":
+            value = _text(value, "Nickname", 20)
+        elif key == "avatar" and value not in AVATARS:
+            raise ValueError("Unknown avatar")
+        elif key == "theme" and value not in THEMES:
+            raise ValueError("Unknown theme")
+        elif key == "language" and value not in LANGUAGES:
+            raise ValueError("Unknown language")
+        s[key] = value
+    _kv_set("settings", json.dumps(s, ensure_ascii=False))
+    return s
 
 
 # ---------- 整包資料 / 重設 ----------

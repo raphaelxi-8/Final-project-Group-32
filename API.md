@@ -1,8 +1,10 @@
 # Trackly API guide (for the UI)
 
-The backend is `app.py` + `db.py`. Start it with `python app.py` and it serves:
+The backend is `app.py` (routes) + `db.py` (data) + `views.py` (screens) + `i18n.py` (text).
+Start it with `python app.py` and it serves:
 
-- the UI at `http://127.0.0.1:5050/` (the file `static/index.html`)
+- the app at `http://127.0.0.1:5050/` (page frame built by `views.shell()`)
+- the screens under `/ui/...` (HTML drawn in Python, see the end of this file)
 - the JSON API under `/api/...`
 - journal photos under `/photos/<file name>`
 
@@ -58,18 +60,20 @@ Optional `?day=YYYY-MM-DD` chooses which day the mood and the summary are for (d
   "expenses": [ /* expense objects, newest date first */ ],
   "tasks":    [ /* task objects, oldest date first */ ],
   "journals": [ /* journal objects, newest date first */ ],
-  "settings": { "notifications": true },
-  "mood": "😊",
+  "settings": { /* see Settings below */ },
+  "mood": "happy",
   "summary": {
-    "day":   { "start": "2026-11-18", "end": "2026-11-18", "income": 0, "expense": 120, "total": -120 },
-    "week":  { "start": "2026-11-16", "end": "2026-11-22", "income": 500, "expense": 120, "total": 380 },
-    "month": { "start": "2026-11-01", "end": "2026-11-30", "income": 500, "expense": 120, "total": 380 }
+    "day":   { "start": "2026-11-18", "end": "2026-11-18", "income": 0, "expense": 120, "total": -120,
+               "categories": { "Food": 120 }, "prev_expense": 60 },
+    "week":  { ... }, "month": { ... }, "year": { ... }
   }
 }
 ```
 
-- Weeks run **Monday → Sunday**.
+- Weeks run **Monday → Sunday**; `year` is Jan 1 → Dec 31.
 - `total` = income − expense (can be negative).
+- `categories` = expense total per category (income not included).
+- `prev_expense` = expense total of the previous day / week / month / year (for "↓ 12% than yesterday").
 
 ### Summary only — `GET /api/summary`
 
@@ -84,7 +88,7 @@ Call it after adding / editing / deleting an expense to refresh the cards.
 
 ```json
 { "id": 1, "title": "Lunch", "amount": 120.0, "category": "Food",
-  "kind": "expense", "date": "2026-11-18", "note": "" }
+  "kind": "expense", "date": "2026-11-18", "time": "12:30", "note": "" }
 ```
 
 | Field | Rules |
@@ -94,6 +98,7 @@ Call it after adding / editing / deleting an expense to refresh the cards.
 | `category` | required, max 30 characters (free text, e.g. "Food") |
 | `kind` | `"expense"` or `"income"` (default `"expense"`) |
 | `date` | required date |
+| `time` | optional time (`""` for none); newest time is listed first |
 | `note` | optional, max 200 characters |
 
 | Action | Request | Response |
@@ -137,8 +142,8 @@ Call it after adding / editing / deleting an expense to refresh the cards.
 **Journal object**
 
 ```json
-{ "id": 2, "date": "2026-11-18", "mood": "😊", "title": "Good day", "body": "Went hiking…",
-  "photo": "🌄", "photo_url": "/photos/3f9c…e1.jpg" }
+{ "id": 2, "date": "2026-11-18", "mood": "happy", "title": "Good day", "body": "Went hiking…",
+  "photo": "🌄", "tags": ["Study", "Coffee"], "photo_url": "/photos/3f9c…e1.jpg" }
 ```
 
 - `photo` is the **cover emoji** (the naming is historical). Show it when there is no picture.
@@ -149,10 +154,11 @@ Call it after adding / editing / deleting an expense to refresh the cards.
 | Field | Rules |
 |---|---|
 | `date` | required date |
-| `mood` | required, an emoji (max 8 characters) |
+| `mood` | required: `happy`, `calm`, `tired` or `sad` (開心 / 平靜 / 疲倦 / 難過) |
 | `title` | required, max 80 characters |
 | `body` | required ("Your thoughts"), max 5000 characters |
 | `photo` | optional cover emoji, max 8 characters |
+| `tags` | optional list of up to 5 tags, each max 20 characters |
 | `photo_data` | optional picture as a **data URL** (`data:image/jpeg;base64,...`); JPG, PNG, GIF or WEBP, max 8 MB |
 | `remove_photo` | edit only: `true` removes the existing picture |
 
@@ -184,23 +190,51 @@ const photo_data = fileInput.files[0] ? await readAsDataURL(fileInput.files[0]) 
 ## Daily mood — `POST /api/mood`
 
 ```json
-{ "date": "2026-11-18", "mood": "😄" }
+{ "date": "2026-11-18", "mood": "happy" }
 ```
 
-`mood` must be one of: `😄 😊 😌 😔 😴 🥰 🤔`. Response: `{"mood": "😄"}`.
-Read it back through `GET /api/data?day=...` (`mood`, default `😊`).
+`mood` must be `happy`, `calm`, `tired` or `sad`. Response: `{"mood": "happy"}`.
+Read it back through `GET /api/data?day=...` (`mood`, `""` when not chosen yet).
 
 ---
 
 ## Settings — `PUT /api/settings`
 
+Send only the fields you want to change. Response: all settings.
+
 ```json
-{ "notifications": false }
+{ "notifications": true, "notify_time": "20:00", "name": "小竹", "avatar": "panda",
+  "theme": "light", "language": "zh", "tutorial_done": false }
 ```
 
-`notifications` must be `true` or `false`. Response: `{"notifications": false}`.
+| Field | Values |
+|---|---|
+| `notifications`, `tutorial_done` | `true` / `false` |
+| `notify_time` | time `"HH:MM"` |
+| `name` | nickname, 1–20 characters |
+| `avatar` | `panda` or `photo` |
+| `theme` | `light` or `dark` |
+| `language` | `zh` or `en` |
 
 ## Delete all data — `POST /api/reset`
 
 Deletes every expense, task, journal (and their pictures), moods and settings. Response `{"ok": true}`.
 Ask the user to confirm first, then call `GET /api/data` again to redraw the empty app.
+
+---
+
+## Screens — `POST /ui/render` and `POST /ui/draft`
+
+The screens are drawn in Python (`views.py`). `static/app.js` asks for one like this:
+
+```json
+{ "screen": "expense", "params": {},
+  "ui": { "day": "2026-11-18", "ex": { "period": "week", "refDay": "2026-11-18", "cat": "all" } },
+  "draft": null }
+```
+
+and gets back `{ "html": "...", "tab": "expense", "form": false, "theme": "light", "lang": "zh", ... }`.
+Screen names are the keys of `views.SCREENS`, plus `modal` (`params.kind`) and `tutorial` (`params.step`).
+
+`POST /ui/draft` with `{ "kind": "task" | "expense" | "journal" | "profile", "id": 3, "ui": {...} }`
+returns the starting values of a form (empty for new items, saved values when editing).
