@@ -36,10 +36,16 @@ DEFAULT_SETTINGS = {
     "theme": "light",         # light / dark
     "language": "zh",         # zh / en
     "tutorial_done": False,
+    "font_size": "standard",  # small / standard / large
+    "monthly_budget": 0,      # 每月預算(NT$),0 = 未設定
+    "expense_categories": [], # 使用者自己新增的支出類別
 }
 AVATARS = ("panda", "photo")
 THEMES = ("light", "dark")
 LANGUAGES = ("zh", "en")
+FONT_SIZES = ("small", "standard", "large")
+BUILTIN_EXPENSE_CATEGORIES = ("Food", "Transport", "Shopping", "Others")
+MAX_CUSTOM_CATEGORIES = 8
 
 
 class NotFoundError(LookupError):
@@ -499,6 +505,35 @@ def get_settings():
     return {k: saved.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
 
 
+def _budget(value):
+    try:
+        value = float(value if value not in (None, "") else 0)
+    except (TypeError, ValueError):
+        raise ValueError("Budget must be a number")
+    if not math.isfinite(value) or value < 0:
+        raise ValueError("Budget can't be negative")
+    if value > 100_000_000:
+        raise ValueError("Budget is too large")
+    return int(value) if value == int(value) else round(value, 2)
+
+
+def _categories(value):
+    """自訂支出類別:不能和內建的重複、不能空白,最多 8 個"""
+    if not isinstance(value, list):
+        raise ValueError("Categories must be a list")
+    result = []
+    for name in value:
+        name = _text(name, "Category", 20)
+        if name.lower() in (c.lower() for c in BUILTIN_EXPENSE_CATEGORIES):
+            raise ValueError("That category already exists")
+        if name.lower() in (c.lower() for c in result):
+            raise ValueError("That category already exists")
+        result.append(name)
+    if len(result) > MAX_CUSTOM_CATEGORIES:
+        raise ValueError(f"Too many categories (max {MAX_CUSTOM_CATEGORIES})")
+    return result
+
+
 def set_settings(d):
     """只更新有送來的欄位"""
     s = get_settings()
@@ -520,6 +555,12 @@ def set_settings(d):
             raise ValueError("Unknown theme")
         elif key == "language" and value not in LANGUAGES:
             raise ValueError("Unknown language")
+        elif key == "font_size" and value not in FONT_SIZES:
+            raise ValueError("Unknown font size")
+        elif key == "monthly_budget":
+            value = _budget(value)
+        elif key == "expense_categories":
+            value = _categories(value)
         s[key] = value
     _kv_set("settings", json.dumps(s, ensure_ascii=False))
     return s

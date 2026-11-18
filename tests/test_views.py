@@ -42,9 +42,10 @@ def text_of(html):
 
 # ---------- every screen renders, in both languages ----------
 SCREEN_PARAMS = [
-    ("home", {}), ("tasks", {}), ("taskSaved", {}), ("expense", {}), ("stats", {}), ("expenseSaved", {}),
+    ("home", {}), ("tasks", {}), ("expense", {}), ("stats", {}), ("budget", {}), ("categories", {}),
     ("calendar", {"kind": "journal"}), ("calendar", {"kind": "expense"}), ("journal", {}),
-    ("journalSaved", {}), ("search", {}), ("settings", {}), ("language", {}), ("theme", {}), ("notif", {}),
+    ("search", {}), ("settings", {}), ("language", {}), ("theme", {}), ("notif", {}), ("fontSize", {}),
+    ("data", {}), ("tutorialDone", {}),
     ("about", {}), ("welcome", {}), ("error", {"message": "Amount must be greater than 0"}),
     ("nameSetup", {}),
 ]
@@ -231,7 +232,7 @@ def test_edit_drafts_load_saved_values(client):
 def test_switching_to_income_fixes_category(client):
     draft = {"kind": "income", "category": "Food", "title": "", "amount": "", "date": DAY, "time": "", "note": ""}
     html = render(client, "expenseForm", draft=draft)["html"]
-    assert 'data-arg="expenseCategory">Allowance<' in html
+    assert re.search(r'data-arg="expenseCategory">.*?Allowance<', html)
     assert "收入名稱 *" in html
 
 
@@ -249,10 +250,10 @@ def test_modals(client, kind, text):
 
 
 def test_tutorial_cards(client):
-    assert "01 / 05 &nbsp;心情小站" in render(client, "tutorial", {"step": 0})["html"]
-    last = render(client, "tutorial", {"step": 4})["html"]
-    assert "05 / 05" in last and "完成 ♡" in last
-    r = client.post("/ui/render", json={"screen": "tutorial", "params": {"step": 5}, "ui": UI})
+    assert "01 / 08 &nbsp;心情小站" in render(client, "tutorial", {"step": 0})["html"]
+    last = render(client, "tutorial", {"step": 7})["html"]
+    assert "08 / 08" in last and "完成 ♡" in last
+    r = client.post("/ui/render", json={"screen": "tutorial", "params": {"step": 8}, "ui": UI})
     assert r.status_code == 400
 
 
@@ -304,3 +305,104 @@ def test_reset_asks_for_name_again(client):
     client.put("/api/settings", json={"name": "阿明"})
     client.post("/api/reset")
     assert render(client, "home")["needs_name"] is True
+
+
+# ---------- v2: features from the teammate version ----------
+def test_checklist_done_section_counts_and_trash(client):
+    seed(client)       # 2 tasks today, the first one done
+    html = render(client, "tasks", ui={**UI, "cl": {"date": DAY}})["html"]
+    assert "已完成（1）" in html
+    assert html.count('data-act="deleteTaskRow"') == 2
+    assert re.search(r'data-arg="all"[^>]*><i class="count">1</i>', html)       # 1 left to do
+    assert "再完成 1 件小事" in html
+    collapsed = render(client, "tasks", ui={**UI, "cl": {"date": DAY, "showDone": False}})["html"]
+    assert "已完成（1）" in collapsed and collapsed.count('data-act="deleteTaskRow"') == 1
+
+
+def test_checklist_all_done_banner(client):
+    tid = client.post("/api/tasks", json={"title": "x", "date": DAY, "category": "Life",
+                                          "start": "", "end": "", "note": ""}).get_json()["id"]
+    client.post(f"/api/tasks/{tid}/toggle")
+    html = render(client, "tasks", ui={**UI, "cl": {"date": DAY}})["html"]
+    assert "這天的任務都完成了，好棒" in html and "全部完成了" in html
+
+
+def test_task_form_has_start_and_end(client):
+    draft = client.post("/ui/draft", json={"kind": "task", "ui": UI}).get_json()
+    html = render(client, "taskForm", draft={**draft, "start": "09:00", "end": "10:30"})["html"]
+    assert 'data-bind="start" value="09:00"' in html and 'data-bind="end" value="10:30"' in html
+
+
+def test_expense_budget_card(client):
+    seed(client)                                   # 200 spent today, 50 yesterday -> 250 this month
+    html = render(client, "expense")["html"]
+    assert "設定每月預算" in html
+    client.put("/api/settings", json={"monthly_budget": 1000})
+    html = render(client, "expense")["html"]
+    assert "本月已花 $250 / $1,000" in html and "還能花 $750" in html
+    client.put("/api/settings", json={"monthly_budget": 100})
+    html = render(client, "expense")["html"]
+    assert "超出預算 $150" in html and "budget-card over" in html
+    assert 'value="100"' in render(client, "budget")["html"]
+
+
+def test_trend_new_when_nothing_before(client):
+    client.post("/api/expenses", json={"title": "x", "amount": 10, "category": "Food", "kind": "expense",
+                                       "date": DAY, "time": "", "note": ""})
+    html = render(client, "expense")["html"]
+    assert "New" in html and "nothing yesterday" in html
+
+
+def test_custom_categories_everywhere(client):
+    client.put("/api/settings", json={"expense_categories": ["Coffee"]})
+    client.post("/api/expenses", json={"title": "latte", "amount": 90, "category": "Coffee", "kind": "expense",
+                                       "date": DAY, "time": "", "note": ""})
+    client.post("/api/expenses", json={"title": "gift", "amount": 10, "category": "Gifts", "kind": "expense",
+                                       "date": DAY, "time": "", "note": ""})
+    html = render(client, "expense")["html"]
+    assert 'data-act="exCat" data-arg="Coffee"' in html and 'data-act="go" data-arg="categories"' in html
+    assert "Coffee<b>$&nbsp;&nbsp;90</b>" in html                  # own slice in the legend
+    assert "Others<b>$&nbsp;&nbsp;10</b>" in html                  # unknown category -> Others
+    only = render(client, "expense", ui={**UI, "ex": {"cat": "Coffee"}})["html"]
+    assert "latte" in only and "gift" not in only
+    picker = render(client, "pick", {"kind": "expenseCategory"}, draft={"kind": "expense", "category": "Coffee"})["html"]
+    assert 'data-arg="Coffee" aria-pressed="true"' in picker
+    form = render(client, "expenseForm", draft={"kind": "expense", "category": "Coffee", "title": "", "amount": "",
+                                                "date": DAY, "time": "", "note": ""})["html"]
+    assert "Coffee" in form and "Food" not in form.split('data-arg="expenseCategory"')[1][:300]
+    cats = render(client, "categories")["html"]
+    assert 'data-act="removeCategory" data-arg="Coffee"' in cats
+
+
+def test_settings_groups_and_values(client):
+    client.put("/api/settings", json={"name": "阿明", "monthly_budget": 5000, "font_size": "large",
+                                      "notifications": False, "expense_categories": ["Coffee"]})
+    html = render(client, "settings")["html"]
+    for text in ("偏好設定", "記帳", "資料", "其他", "$5,000", "1 個自訂", "繁體中文", "關閉", ">大<"):
+        assert text in html, text
+    assert 'role="switch" aria-checked="false" data-act="toggleTheme"' in html
+    client.put("/api/settings", json={"theme": "dark"})
+    assert 'aria-checked="true" data-act="toggleTheme"' in render(client, "settings")["html"]
+    assert render(client, "settings")["font"] == "large"
+
+
+def test_data_screen_counts(client):
+    seed(client)
+    assert "2 個任務 · 4 筆收支 · 1 篇日記" in render(client, "data")["html"]
+
+
+def test_home_change_photo_and_todo_badge(client):
+    ids = seed(client)
+    html = render(client, "home")["html"]
+    assert f'data-act="changePhoto" data-arg="{ids["journal"]}"' in html
+    assert "To do 1" in html
+
+
+def test_toast_strings_sent_to_app(client):
+    s = render(client, "home")["strings"]
+    assert s["task_added"] == "已新增任務" and "{amount}" in s["expense_added"]
+
+
+def test_tutorial_done_screen(client):
+    html = render(client, "tutorialDone")["html"]
+    assert "教學完成！" in html and html.count("<li>") == 8 and 'data-act="finishTutorialDone"' in html

@@ -310,8 +310,8 @@ def test_settings_partial_update(client):
     s = client.put("/api/settings", json={"name": " 阿明 ", "theme": "dark", "language": "en",
                                           "avatar": "photo", "notify_time": "8:30",
                                           "tutorial_done": True}).get_json()
-    assert s == {"notifications": False, "notify_time": "08:30", "name": "阿明", "avatar": "photo",
-                 "theme": "dark", "language": "en", "tutorial_done": True}
+    assert s["notifications"] is False and s["notify_time"] == "08:30" and s["name"] == "阿明"
+    assert s["avatar"] == "photo" and s["theme"] == "dark" and s["language"] == "en" and s["tutorial_done"] is True
     assert client.get("/api/data").get_json()["settings"] == s
 
 
@@ -325,6 +325,14 @@ def test_settings_partial_update(client):
     ({"name": "x" * 21}, "Nickname is too long (max 20 characters)"),
     ({"notify_time": ""}, "Please enter a valid time"),
     ({"color": "red"}, "Unknown setting: color"),
+    ({"font_size": "huge"}, "Unknown font size"),
+    ({"monthly_budget": "lots"}, "Budget must be a number"),
+    ({"monthly_budget": -1}, "Budget can't be negative"),
+    ({"expense_categories": "Coffee"}, "Categories must be a list"),
+    ({"expense_categories": ["food"]}, "That category already exists"),
+    ({"expense_categories": ["Coffee", "coffee"]}, "That category already exists"),
+    ({"expense_categories": [" "]}, "Category is required"),
+    ({"expense_categories": [f"c{i}" for i in range(9)]}, "Too many categories (max 8)"),
 ])
 def test_settings_validation(client, bad, message):
     r = client.put("/api/settings", json=bad)
@@ -367,3 +375,12 @@ def test_reset_all(client, photo_dir):
     assert data["mood"] == "" and data["settings"]["notifications"] is True
     assert data["settings"]["name"] == ""                      # asked again after a reset
     assert os.listdir(photo_dir) == []
+
+
+def test_budget_font_and_categories_settings(client):
+    s = client.put("/api/settings", json={"monthly_budget": "5000", "font_size": "large",
+                                          "expense_categories": [" Coffee ", "Books"]}).get_json()
+    assert s["monthly_budget"] == 5000 and s["font_size"] == "large"
+    assert s["expense_categories"] == ["Coffee", "Books"]
+    assert client.put("/api/settings", json={"monthly_budget": 0}).get_json()["monthly_budget"] == 0
+    assert client.put("/api/settings", json={"monthly_budget": 99.5}).get_json()["monthly_budget"] == 99.5

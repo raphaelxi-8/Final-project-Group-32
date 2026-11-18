@@ -204,7 +204,8 @@ Send only the fields you want to change. Response: all settings.
 
 ```json
 { "notifications": true, "notify_time": "20:00", "name": "", "avatar": "panda",
-  "theme": "light", "language": "zh", "tutorial_done": false }
+  "theme": "light", "language": "zh", "tutorial_done": false,
+  "font_size": "standard", "monthly_budget": 0, "expense_categories": [] }
 ```
 
 | Field | Values |
@@ -215,6 +216,9 @@ Send only the fields you want to change. Response: all settings.
 | `avatar` | `panda` or `photo` |
 | `theme` | `light` or `dark` |
 | `language` | `zh` or `en` |
+| `font_size` | `small`, `standard` or `large` |
+| `monthly_budget` | number ≥ 0 (NT$); `0` = no budget |
+| `expense_categories` | your own expense categories: list of up to 8 names (max 20 characters, not Food/Transport/Shopping/Others) |
 
 ## Delete all data — `POST /api/reset`
 
@@ -240,7 +244,7 @@ and gets back:
 | `html` | the finished screen |
 | `tab` | which bottom tab to highlight (`home`, `tasks`, `expense`, `journal`, `settings`) |
 | `form` | `true` on screens with unsaved input (leaving asks "離開編輯畫面？") |
-| `theme`, `lang` | current theme and language |
+| `theme`, `lang`, `font` | current theme, language and font size |
 | `needs_name` | `true` until the user has picked a name (show the `nameSetup` screen) |
 | `tutorial_done` | `false` until the tutorial was finished or skipped (show `welcome`) |
 | `mood` | today's mood |
@@ -248,7 +252,7 @@ and gets back:
 
 Screen names are the keys of `views.SCREENS` (`home`, `tasks`, `taskForm`, `expense`, `stats`, `calendar`,
 `journal`, `journalForm`, `settings`, `nameSetup`, `welcome`, `error`, …), plus `modal` (`params.kind`)
-and `tutorial` (`params.step`, 0–4). The `ui` object carries the current filters and selected dates; anything
+and `tutorial` (`params.step`, 0–7). The `ui` object carries the current filters and selected dates; anything
 left out falls back to today / "all".
 
 `POST /ui/draft` with `{ "kind": "task" | "expense" | "journal" | "profile", "id": 3, "ui": {...} }`

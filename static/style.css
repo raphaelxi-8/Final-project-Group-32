@@ -7,7 +7,8 @@
   --soft-2: #e3ddf5;
   --ink: #39305f;
   --muted: #766c91;
-  --accent: #8d7bc4;
+  --accent: #5e54c4;       /* deeper indigo-violet, like the teammate version */
+  --accent-soft: #8d7bc4;  /* the original Figma purple, for bars and details */
   --accent-ink: #ffffff;
   --danger-bg: #f7dce7;
   --line: #f4f1fc;
@@ -35,7 +36,8 @@
   --soft-2: #463e66;
   --ink: #ece8ff;
   --muted: #aaa2c9;
-  --accent: #9a88d4;
+  --accent: #8a7fe0;
+  --accent-soft: #9a88d4;
   --danger-bg: #5a3346;
   --line: #3a3356;
   --shadow-nav: 0 -3px 20px rgba(0, 0, 0, 0.35);
@@ -453,3 +455,142 @@ input.box {
 #tutorial .acts { display: flex; gap: 6px; }
 #tutorial .acts button { height: 44px; padding: 0 10px; border-radius: 14px; background: var(--soft); font: 400 13px var(--font-tc); }
 #tutorial .acts .next { flex: 1; background: var(--accent); color: var(--accent-ink); }
+
+
+/* =====================================================================
+   v2 polish (from the teammate version): phone frame, top toast,
+   completed-task section, delete icons, budget card, grouped settings…
+   ===================================================================== */
+
+/* ---- the app lives in one container; on a laptop it looks like a phone ---- */
+html, body { height: 100%; overflow: hidden; }
+#app {
+  position: relative; height: 100vh; height: 100dvh; min-height: 0; max-width: 430px; margin: 0 auto;
+  overflow: hidden; transform: translateZ(0);   /* makes fixed children stay inside the frame */
+  background: var(--bg);
+}
+#scroller { height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+#scroller::-webkit-scrollbar { display: none; }
+#view { min-height: auto; }
+nav.tabs { position: absolute; left: 0; right: 0; transform: none; width: auto; max-width: none; }
+@media (min-width: 600px) and (min-height: 700px) {
+  body {
+    display: grid; place-items: center;
+    background: radial-gradient(1200px 700px at 20% 10%, #efeafd 0%, transparent 60%),
+                radial-gradient(900px 600px at 90% 90%, #e4ddfa 0%, transparent 60%), #f6f4fd;
+  }
+  :root[data-theme="dark"] body { background: radial-gradient(1000px 700px at 30% 20%, #2b2545 0%, #15121f 70%); }
+  #app {
+    width: 393px; height: min(852px, calc(100vh - 48px)); border-radius: 40px;
+    box-shadow: 0 30px 80px rgba(70, 50, 140, .22), 0 0 0 1px rgba(120, 100, 200, .12), 0 0 0 9px rgba(255,255,255,.75);
+  }
+  :root[data-theme="dark"] #app { box-shadow: 0 30px 80px rgba(0,0,0,.5), 0 0 0 9px rgba(255,255,255,.06); }
+}
+
+/* ---- font size setting ---- */
+:root[data-font="small"] #view { zoom: .92; }
+:root[data-font="large"] #view { zoom: 1.12; }
+
+/* ---- primary buttons: deeper, with a soft glow ---- */
+.btn.primary { box-shadow: 0 6px 16px rgba(94, 84, 196, .28); }
+.btn.center { justify-content: center; }
+.bar > i { background: var(--accent); }
+
+/* ---- the "saved" bubble at the top ---- */
+#toast {
+  top: calc(14px + env(safe-area-inset-top)); bottom: auto; left: 50%;
+  background: #2f2a52; color: #fff; border-radius: 999px; padding: 9px 16px 9px 10px;
+  display: flex; align-items: center; gap: 8px; font: 600 14px var(--font-tc); white-space: nowrap;
+  box-shadow: 0 10px 24px rgba(40, 30, 90, .28);
+  opacity: 0; transform: translate(-50%, -16px); transition: opacity .2s, transform .25s;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast .tick { width: 22px; height: 22px; border-radius: 50%; background: #8f86e6; display: grid; place-items: center; font-size: 12px; }
+
+/* ---- forms sit on a soft card ---- */
+.form-card { background: var(--card); border-radius: 28px; padding: 14px 16px 22px; margin-top: 4px; border: 1px solid var(--soft); }
+.form-card .row-input { background: var(--bg); }
+.form-card .title-row h1 { font-size: 24px; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row-input .cat-ico { flex: none; }
+
+/* ---- list rows: tap the row to edit, trash to delete ---- */
+.row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; min-height: 52px; }
+.row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row-text .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trash { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex: none; opacity: .75; }
+.trash:hover { background: var(--danger-bg); opacity: 1; }
+.task-row.done .t { text-decoration: line-through; color: var(--muted); }
+.task-row.done .cat-ico, .task-row.done .pill { opacity: .55; }
+.cat-ico.letter { display: grid; place-items: center; font: 700 13px var(--font); color: #39305f; }
+
+/* ---- check list extras ---- */
+.chip5 { position: relative; }
+.chip5 .count {
+  position: absolute; top: 4px; right: 6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+  background: var(--accent); color: #fff; font: 700 10px/16px var(--font); font-style: normal;
+}
+.banner { background: var(--card); border: 1px dashed var(--accent-soft); border-radius: 16px; padding: 12px; text-align: center; font: 500 13px var(--font-tc); margin-bottom: 10px; }
+.done-card { margin-top: 12px; background: var(--bg); }
+.done-head { width: 100%; display: flex; align-items: center; gap: 6px; height: 40px; font: 600 13px var(--font-tc); color: var(--muted); }
+.done-head .chev { margin-left: auto; font-size: 16px; }
+
+/* ---- expense extras ---- */
+.chips-scroll { display: flex; gap: 6px; overflow-x: auto; margin: 12px -2px; padding: 2px; scrollbar-width: none; }
+.chips-scroll::-webkit-scrollbar { display: none; }
+.chips-scroll .chip5 { flex: 0 0 64px; }
+.chip5 .lbl { max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip5.add { border-style: dashed; color: var(--muted); }
+.chip5.add .plus { font-size: 20px; line-height: 22px; }
+.budget-card {
+  width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; margin-top: 12px;
+  background: var(--card); border: 1px solid var(--soft); border-radius: 18px; padding: 12px 14px;
+}
+.budget-card.empty { border: 1.5px dashed var(--accent-soft); }
+.budget-card .plus { font-size: 22px; color: var(--accent); }
+.budget-card b { display: block; font: 700 14px var(--font-tc); }
+.budget-card small { display: block; color: var(--muted); font: 400 12px var(--font-tc); margin-top: 2px; }
+.budget-card .bar { display: block; margin-top: 8px; height: 6px; }
+.budget-card.over small { color: #c0476b; }
+.budget-card.over .bar > i { background: #e07b9b; }
+.budget-card .chev { color: var(--muted); }
+
+/* ---- settings: grouped rows with the current value on the right ---- */
+h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 8px; }
+.set-list { gap: 10px; margin-top: 0; }
+.set-row { gap: 10px; }
+.set-row .ic { width: 20px; text-align: center; flex: none; }
+.set-row .val { margin-left: auto; color: var(--muted); font-size: 13px; }
+.set-row .chev { margin-left: auto; }
+.set-row .val + .chev { margin-left: 6px; }
+.switch {
+  width: 46px; height: 26px; border-radius: 13px; background: var(--soft-2); position: relative; flex: none; margin-left: 10px;
+  transition: background .2s;
+}
+.switch i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); transition: left .2s; }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"] i { left: 23px; }
+.theme-row .val { margin-left: auto; }
+
+/* ---- home extras ---- */
+.mini-head .hand { white-space: nowrap; overflow: hidden; font-size: 21px; }
+.mini-head .badge { white-space: nowrap; flex: none; padding: 4px 5px; }
+.photo-card { cursor: pointer; }
+.photo-chip {
+  position: absolute; top: 10px; right: 10px; background: rgba(255,255,255,.88); color: #39305f;
+  border-radius: 999px; padding: 5px 10px; font: 600 12px var(--font-tc); box-shadow: 0 2px 8px rgba(0,0,0,.12);
+}
+.sticky-note { display: flex; flex-direction: column; gap: 4px; }
+.sticky-note .more { align-self: flex-end; font-size: 11px; color: #766c91; }
+
+/* ---- tutorial: dashed highlight, completion screen ---- */
+.tut-ring { outline: 2px dashed var(--accent) !important; outline-offset: 3px; }
+#tutorial { border-color: var(--accent); box-shadow: 0 16px 40px rgba(60, 40, 140, .25); }
+.tut-done { text-align: center; padding-top: 10px; }
+.tut-done .confetti { font-size: 26px; letter-spacing: 6px; margin-bottom: 8px; }
+.tut-done .panda { width: 96px; height: 60px; object-fit: contain; margin: 0 auto 6px; }
+.tut-done h1 { font: 700 24px var(--font-tc); margin: 6px 0 6px; }
+.tut-done ul { list-style: none; padding: 0; margin: 16px 0 22px; text-align: left; background: var(--card); border-radius: 20px; }
+.tut-done li { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); font: 400 14px var(--font-tc); }
+.tut-done li:last-child { border-bottom: 0; }
+.tut-done li svg { color: var(--accent); flex: none; }

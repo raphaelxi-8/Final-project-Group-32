@@ -16,19 +16,33 @@ EXP_CATS = ["Food", "Transport", "Shopping", "Others"]
 INCOME_CATS = ["Allowance", "Salary", "Others"]
 CAT_COLOR = {"Food": "var(--cat-food)", "Transport": "var(--cat-transport)",
              "Shopping": "var(--cat-shopping)", "Others": "var(--cat-others)"}
+# 使用者自訂類別依序使用的顏色(柔和色,和設計稿的四色搭配)
+CUSTOM_COLORS = ["#cbb8f0", "#b8e0d2", "#f7c9b6", "#bcd3f5", "#f2d0e8", "#d8e7b4", "#f3e1a6", "#c6c1e6"]
+TAG_ICON = ('<svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#51407B" '
+            'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4a1 1 0 0 1 1-1h8'
+            'l9 9-9 9-9-9z"/><circle cx="7.5" cy="7.5" r="1.3"/></svg>')
+TRASH_ICON = ('<svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#51407B" '
+              'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6'
+              'M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>')
+CHECK_MARK = ('<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" '
+              'stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>')
+
+
 PRESET_TAGS = ["Study", "Coffee", "Exercise"]
 PERIODS = ["day", "week", "month", "year"]
 
-# 每個畫面屬於底部導覽的哪一個分頁
 TAB_OF = {
-    "home": "home", "welcome": "home", "nameSetup": "home",
-    "tasks": "tasks", "taskForm": "tasks", "taskSaved": "tasks",
-    "expense": "expense", "expenseForm": "expense", "expenseSaved": "expense", "stats": "expense",
-    "journal": "journal", "journalForm": "journal", "journalSaved": "journal",
-    "journalDetail": "journal", "photos": "journal", "search": "journal",
+    "home": "home", "welcome": "home", "nameSetup": "home", "tutorialDone": "home",
+    "tasks": "tasks", "taskForm": "tasks",
+    "expense": "expense", "expenseForm": "expense", "stats": "expense", "budget": "expense",
+    "categories": "expense",
+    "journal": "journal", "journalForm": "journal", "journalDetail": "journal", "photos": "journal",
+    "search": "journal",
     "settings": "settings", "profile": "settings", "avatars": "settings", "language": "settings",
-    "theme": "settings", "notif": "settings", "about": "settings",
+    "theme": "settings", "notif": "settings", "about": "settings", "fontSize": "settings", "data": "settings",
 }
+
+
 # 有「尚未儲存」問題的表單畫面
 FORMS = ["taskForm", "expenseForm", "journalForm", "profile"]
 
@@ -77,8 +91,9 @@ def task_icon(cat):
     return f"{IMG}task-{(cat if cat in TASK_CATS else 'Others').lower()}.png"
 
 
-def exp_group(cat):
-    return cat if cat in EXP_CATS else "Others"
+def exp_group(cat, known=EXP_CATS):
+    """不在已知類別清單裡的,都算 Others"""
+    return cat if cat in known else "Others"
 
 
 def exp_icon(cat):
@@ -110,6 +125,7 @@ class Ctx:
         cl, ex, jr, cal = (ui.get(k) or {} for k in ("cl", "ex", "jr", "cal"))
         self.cl_date = valid_day(cl.get("date"), self.day)
         self.cl_cat = cl.get("cat", "all")
+        self.cl_show_done = cl.get("showDone", True) is not False
         self.ex_period = ex.get("period") if ex.get("period") in PERIODS else "day"
         self.ex_ref = valid_day(ex.get("refDay"), self.day)
         self.ex_cat = ex.get("cat", "all")
@@ -127,6 +143,33 @@ class Ctx:
 
     def cat(self, name):
         return self.t(name)
+
+    # ---- 支出類別(內建 + 使用者自訂)
+    @property
+    def custom_cats(self):
+        return list(self.settings.get("expense_categories") or [])
+
+    @property
+    def exp_cats(self):
+        """Food, Transport, Shopping, 自訂…, Others"""
+        return EXP_CATS[:3] + self.custom_cats + ["Others"]
+
+    def exp_group(self, cat):
+        return exp_group(cat, self.exp_cats)
+
+    def cat_color(self, cat):
+        if cat in CAT_COLOR:
+            return CAT_COLOR[cat]
+        custom = self.custom_cats
+        return CUSTOM_COLORS[custom.index(cat) % len(CUSTOM_COLORS)] if cat in custom else CAT_COLOR["Others"]
+
+    def exp_icon_html(self, cat, size=32):
+        """類別的圓形小圖示;自訂類別用彩色圓 + 第一個字"""
+        group = self.exp_group(cat)
+        if group in EXP_CATS:
+            return f'<img class="cat-ico" style="width:{size}px;height:{size}px" src="{exp_icon(group)}" alt="">'
+        return (f'<span class="cat-ico letter" style="width:{size}px;height:{size}px;background:{self.cat_color(group)}">'
+                f'{esc(group[:1].upper())}</span>')
 
     @property
     def ex_summary(self):
@@ -167,12 +210,13 @@ def donut(size, stroke, parts, center=""):
             f'<div class="center">{center}</div></div>')
 
 
-def cat_parts(categories):
-    """把支出類別併成設計稿的四類:Food / Transport / Shopping / Others"""
-    sums = dict.fromkeys(EXP_CATS, 0.0)
+def cat_parts(c, categories):
+    """各類別的支出合計(內建三類 + 自訂類別 + Others),給甜甜圈圖與圖例用"""
+    keys = c.exp_cats
+    sums = dict.fromkeys(keys, 0.0)
     for name, value in (categories or {}).items():
-        sums[exp_group(name)] += value
-    return [{"key": k, "value": sums[k], "color": CAT_COLOR[k]} for k in EXP_CATS]
+        sums[c.exp_group(name)] += value
+    return [{"key": k, "value": sums[k], "color": c.cat_color(k)} for k in keys]
 
 
 def check_box(done, small=False):
@@ -201,14 +245,18 @@ def home(c, p):
 
     journal = next((j for j in data["journals"] if j["date"] == day), None) or \
         (data["journals"][0] if data["journals"] else None)
+    change = (f'<button class="photo-chip" data-act="changePhoto" data-arg="{journal["id"] if journal else ""}">'
+              f'📷 {esc(t("change_photo"))}</button>')
     if journal and journal["photo_url"]:
         photo = (f'<img src="{esc(journal["photo_url"])}" alt="">'
-                 f'<span class="sticky-note">{esc(journal["title"])}</span>')
+                 f'<span class="sticky-note"><span class="txt">{esc(journal["title"])}</span>'
+                 f'<span class="more">{esc(t("read_journal"))}</span></span>')
     else:
         photo = f'<img src="{IMG}home-photo.png" alt="">'
     photo_act = f'data-act="openJournal" data-arg="{journal["id"]}"' if journal else 'data-act="newJournal"'
 
     tasks = [x for x in data["tasks"] if x["date"] == day]
+    todo = sum(1 for x in tasks if not x["done"])
     if tasks:
         task_rows = "".join(
             f'<div class="mini-task {"done" if x["done"] else ""}">'
@@ -220,11 +268,11 @@ def home(c, p):
 
     period = c.home_period
     s = data["summary"][period]
-    parts = cat_parts(s["categories"])
+    parts = [x for x in cat_parts(c, s["categories"]) if x["key"] in EXP_CATS or x["value"]][:4]
     legend = "".join(
-        f'<div class="r"><img src="{exp_icon(x["key"])}" alt="">'
+        f'<div class="r">{c.exp_icon_html(x["key"], 18)}'
         f'<i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
-        f'<span class="n">{esc(t(x["key"]))}</span><b>$</b>'
+        f'<span class="n">{esc(c.cat(x["key"]))}</span><b>$</b>'
         f'<b style="min-width:34px;text-align:right">{money(x["value"])}</b></div>' for x in parts)
     badge = t("today") if period == "day" else t(period)
     total_label = t("todays_total") if period == "day" else t("period_total", t(period))
@@ -236,11 +284,11 @@ def home(c, p):
         <button class="date-pill" data-act="openCalendar" data-arg="journal">
           <img class="ico" src="{IMG}icon-calendar.svg" alt="">{fmt_date(day)}&nbsp;&nbsp;&nbsp;{c.wd(day)}</button>
         <div class="mood-row"><span class="label"><img class="ico" src="{IMG}icon-mood.svg" alt="">{esc(t("today_mood"))}</span>{moods}</div>
-        <button class="photo-card" {photo_act}>{photo}</button>
+        <div class="photo-card" role="link" tabindex="0" {photo_act}>{photo}{change}</div>
       </section>
       <div class="home-grid">
         <div class="card mini-card" data-act="tab" data-arg="tasks" role="link" tabindex="0">
-          <div class="mini-head"><img class="ico" src="{IMG}icon-checklist.svg" alt=""><span class="hand">Check List</span><span class="badge">{esc(t("to_do"))}</span></div>
+          <div class="mini-head"><img class="ico" src="{IMG}icon-checklist.svg" alt=""><span class="hand">Check List</span><span class="badge">{esc(t("to_do"))} {todo}</span></div>
           <div class="mini-tasks">{task_rows}</div>
           <div class="mini-foot"><img src="{IMG}paw.png" alt=""><img src="{IMG}leaves.png" alt=""></div>
         </div>
@@ -259,44 +307,66 @@ def tasks_screen(c, p):
     t, date_, cat = c.t, c.cl_date, c.cl_cat
     day_tasks = [x for x in c.data["tasks"] if x["date"] == date_]
     done = sum(1 for x in day_tasks if x["done"])
-    shown = [x for x in day_tasks if cat == "all" or x["category"] == cat
-             or (cat == "Others" and x["category"] not in TASK_CATS)]
+    left = len(day_tasks) - done
+
+    def in_cat(x, k):
+        return k == "all" or x["category"] == k or (k == "Others" and x["category"] not in TASK_CATS)
+
+    shown = [x for x in day_tasks if in_cat(x, cat)]
     if not day_tasks:
         enc = t("encourage_empty")
-    elif done == len(day_tasks):
+    elif not left:
         enc = t("encourage_done")
     else:
-        enc = t("encourage")
+        enc = t("encourage_n", left)
 
-    chips = "".join(
-        f'<button class="chip5" data-act="clCat" data-arg="{k}" aria-pressed="{pressed(cat == k)}">'
-        f'<img class="ico" src="{IMG}{icon}" alt="">{esc(t(k))}</button>'
-        for k, icon in [("all", "icon-all.svg"), ("Study", "icon-study.svg"), ("Life", "icon-life.svg"),
-                        ("Health", "icon-health.svg"), ("Others", "icon-others.svg")])
+    chips = []
+    for k, icon in [("all", "icon-all.svg"), ("Study", "icon-study.svg"), ("Life", "icon-life.svg"),
+                    ("Health", "icon-health.svg"), ("Others", "icon-others.svg")]:
+        n = sum(1 for x in day_tasks if not x["done"] and in_cat(x, k))
+        count = f'<i class="count">{n}</i>' if n else ""
+        chips.append(f'<button class="chip5" data-act="clCat" data-arg="{k}" aria-pressed="{pressed(cat == k)}">'
+                     f'{count}<img class="ico" src="{IMG}{icon}" alt="">{esc(t(k))}</button>')
 
     def pill(category):
         return f"var(--pill-{(category if category in TASK_CATS else 'Others').lower()})"
 
-    rows = "".join(f"""
-      <div class="list-row task-row">
+    def row(x):
+        when = x["start"] + ("–" + x["end"] if x["end"] else "") if x["start"] else ""
+        sub = f"{esc(when)} · {esc(c.cat(x['category']))}" if when else esc(c.cat(x["category"]))
+        return f"""
+      <div class="list-row task-row {"done" if x["done"] else ""}">
         <button data-act="toggleTask" data-arg="{x["id"]}" aria-label="{esc(t("done"))}">{check_box(x["done"])}</button>
-        <img class="cat-ico" src="{task_icon(x["category"])}" alt="">
-        <div style="flex:1;min-width:0"><div class="t">{esc(x["title"])}</div>
-          <div class="s">{esc(x["start"]) + " · " if x["start"] else ""}{esc(c.cat(x["category"]))}</div></div>
-        <span class="pill" style="background:{pill(x["category"])}">{esc(c.cat(x["category"]))}</span>
-        <button class="kebab" data-act="editTask" data-arg="{x["id"]}" aria-label="{esc(t("edit"))}">⋯</button>
-      </div>""" for x in shown)
+        <button class="row-main" data-act="editTask" data-arg="{x["id"]}">
+          <img class="cat-ico" src="{task_icon(x["category"])}" alt="">
+          <span class="row-text"><span class="t">{esc(x["title"])}</span><span class="s">{sub}</span></span>
+          <span class="pill" style="background:{pill(x["category"])}">{esc(c.cat(x["category"]))}</span></button>
+        <button class="trash" data-act="deleteTaskRow" data-arg="{x["id"]}" aria-label="{esc(t("delete"))}">{TRASH_ICON}</button>
+      </div>"""
+
+    todo_rows = "".join(row(x) for x in shown if not x["done"])
+    done_rows = [x for x in shown if x["done"]]
+    if done_rows:
+        chev = "⌃" if c.cl_show_done else "⌄"
+        done_html = (f'<div class="list-card done-card"><button class="done-head" data-act="clToggleDone">'
+                     f'{CHECK_MARK} {esc(t("done_section", len(done_rows)))}<span class="chev">{chev}</span></button>'
+                     f'{"".join(row(x) for x in done_rows) if c.cl_show_done else ""}</div>')
+    else:
+        done_html = ""
+    banner = f'<div class="banner">{esc(t("all_done_banner"))}</div>' if day_tasks and not left else ""
 
     if not day_tasks:
         body = f"""<div class="state" style="padding-top:20px">
           <img class="panda" style="margin-bottom:16px" src="{IMG}panda-small.png" alt="">
           <h2 style="font-size:22px;margin-bottom:10px">{esc(t("empty_tasks_title"))}</h2>
           <p style="margin-bottom:24px">{esc(t("empty_tasks_text"))}</p>
-          <button class="btn primary" data-act="newTask">＋ {esc(t("add_first_task"))}</button></div>"""
+          <button class="btn primary center" data-act="newTask">＋ {esc(t("add_first_task"))}</button></div>"""
     else:
-        listing = rows or f'<p class="empty-msg">{esc(t("no_tasks_in_cat"))}</p>'
-        body = (f'<div class="chips5">{chips}</div><div class="list-card">{listing}</div>'
-                f'<button class="btn primary big" style="margin-top:22px" data-act="newTask">'
+        todo_html = f'<div class="list-card">{todo_rows}</div>' if todo_rows else ""
+        if not shown:
+            todo_html = f'<div class="list-card"><p class="empty-msg">{esc(t("no_tasks_in_cat"))}</p></div>'
+        body = (f'<div class="chips5">{"".join(chips)}</div>{banner}{todo_html}{done_html}'
+                f'<button class="btn primary big" style="margin-top:18px" data-act="newTask">'
                 f'＋&nbsp; {esc(t("add_task"))}</button>')
 
     width = done / len(day_tasks) * 100 if day_tasks else 0
@@ -323,29 +393,30 @@ def task_form(c, p):
     t, d = c.t, c.draft
     delete = (f'<button class="btn danger" data-act="deleteTask">{esc(t("delete_task"))}</button>'
               if p.get("id") else "")
-    return f"""<div class="screen">
+    return f"""<div class="screen"><div class="form-card">
       {title_row(t("edit_task_title") if p.get("id") else t("new_task_title"))}
+      <p class="note" style="margin:6px 0 0">{esc(t("task_form_note"))}</p>
       <label class="field-label">{esc(t("task_name"))}</label>
-      <label class="row-input"><input data-bind="title" maxlength="80" value="{esc(d.get("title"))}" placeholder="{esc(t("task_name_ph"))}"><span class="chev">›</span></label>
+      <label class="row-input tut-name"><input data-bind="title" maxlength="80" value="{esc(d.get("title"))}" placeholder="{esc(t("task_name_ph"))}"><span class="chev">›</span></label>
       <label class="field-label">{esc(t("date"))}</label>
       <label class="row-input"><input type="date" data-bind="date" value="{esc(d.get("date"))}"><span class="chev">›</span></label>
-      <label class="field-label">{esc(t("time"))}</label>
-      <label class="row-input"><input type="time" data-bind="start" value="{esc(d.get("start"))}"><span class="chev">›</span></label>
+      <div class="two-col">
+        <div><label class="field-label">{esc(t("start_time"))}</label>
+          <label class="row-input"><input type="time" data-bind="start" value="{esc(d.get("start"))}"></label></div>
+        <div><label class="field-label">{esc(t("end_time"))}</label>
+          <label class="row-input"><input type="time" data-bind="end" value="{esc(d.get("end"))}"></label></div>
+      </div>
       <label class="field-label">{esc(t("category"))}</label>
-      <button class="row-input" data-act="pick" data-arg="taskCategory">{esc(c.cat(d.get("category", "")))}<span class="chev" style="margin-left:auto">›</span></button>
+      <button class="row-input" data-act="pick" data-arg="taskCategory"><img class="cat-ico" style="width:22px;height:22px" src="{task_icon(d.get("category", ""))}" alt="">{esc(c.cat(d.get("category", "")))}<span class="chev" style="margin-left:auto">›</span></button>
       <label class="field-label">{esc(t("note"))}</label>
       <label class="row-input"><input data-bind="note" maxlength="300" value="{esc(d.get("note"))}"></label>
-      <div class="form-actions">{primary(t("save_task"), "saveTask")}{delete}</div></div>"""
-
-
-def task_saved(c, p):
-    return state_screen(c.t("task_saved"), c.t("task_saved_text"), primary(c.t("continue"), "tab", "tasks"))
+      <div class="form-actions">{primary(t("save_task"), "saveTask", extra_class="center")}{delete}</div></div></div>"""
 
 
 PICKERS = {
-    "taskCategory": ("category", "task_category_title", lambda d: TASK_CATS),
+    "taskCategory": ("category", "task_category_title", lambda c: TASK_CATS),
     "expenseCategory": ("category", "expense_category_title",
-                        lambda d: INCOME_CATS if d.get("kind") == "income" else EXP_CATS),
+                        lambda c: INCOME_CATS if c.draft.get("kind") == "income" else c.exp_cats),
 }
 
 
@@ -355,7 +426,7 @@ def pick(c, p):
     current = c.draft.get(field)
     items = "".join(
         f'<button class="option" data-act="pickValue" data-arg="{esc(o)}" aria-pressed="{pressed(o == current)}">'
-        f'{esc(c.cat(o))}</button>' for o in options(c.draft))
+        f'{esc(c.cat(o))}</button>' for o in options(c))
     return (f'<div class="screen">{title_row(c.t(title), c.t.lang == "zh")}'
             f'<p class="note" style="margin-top:28px">{esc(c.t("pick_one"))}</p>'
             f'<div class="options">{items}</div></div>')
@@ -370,9 +441,12 @@ def period_tabs(c, act):
 
 
 def trend(c, s):
-    """比上一期多 / 少幾 %"""
+    """比上一期多 / 少幾 %;上一期沒有花費時顯示 New"""
     if not s["prev_expense"]:
-        return ""
+        if not s["expense"]:
+            return ""
+        return (f'<div class="trend"><span style="font-size:18px">↑</span><span><b>{esc(c.t("new_label"))}</b>'
+                f'<small>{esc(c.t("nothing_prev")[c.ex_period])}</small></span></div>')
     pct = round((s["expense"] - s["prev_expense"]) / s["prev_expense"] * 100)
     arrow = "↓" if pct <= 0 else "↑"
     return (f'<div class="trend"><span style="font-size:20px">{arrow}</span><span><b>{abs(pct)}%</b>'
@@ -383,7 +457,7 @@ def period_entries(c):
     s = c.ex_summary[c.ex_period]
     rows = [e for e in c.data["expenses"] if s["start"] <= e["date"] <= s["end"]]
     if c.ex_cat != "all":
-        rows = [e for e in rows if e["kind"] == "expense" and exp_group(e["category"]) == c.ex_cat]
+        rows = [e for e in rows if e["kind"] == "expense" and c.exp_group(e["category"]) == c.ex_cat]
     rows.sort(key=lambda e: e["date"] + (e["time"] or "99:99"), reverse=not c.ex_asc)
     return rows
 
@@ -402,34 +476,87 @@ def period_heading(c):
     return label, rng
 
 
+def budget_card(c):
+    """每月預算卡片:未設定時是虛線提示,設定後顯示本月還能花多少"""
+    t = c.t
+    budget = c.settings.get("monthly_budget") or 0
+    if not budget:
+        return (f'<button class="budget-card empty" data-act="go" data-arg="budget"><span class="plus">＋</span>'
+                f'<span style="flex:1"><b>{esc(t("budget_cta"))}</b><small>{esc(t("budget_cta_sub"))}</small></span>'
+                f'<span class="chev">›</span></button>')
+    spent = c.ex_summary["month"]["expense"]
+    left = budget - spent
+    pct = min(100, spent / budget * 100)
+    status = t("budget_left", money(left)) if left >= 0 else t("budget_over", money(-left))
+    return (f'<button class="budget-card {"over" if left < 0 else ""}" data-act="go" data-arg="budget">'
+            f'<span style="flex:1;min-width:0"><b>{esc(t("budget_status", money(spent), money(budget)))}</b>'
+            f'<small>{esc(status)}</small><span class="bar"><i style="width:{pct:.0f}%"></i></span></span>'
+            f'<span class="chev">›</span></button>')
+
+
+def budget(c, p):
+    """設定每月預算"""
+    t = c.t
+    value = c.settings.get("monthly_budget") or ""
+    clear = (f'<button class="btn soft" data-act="clearBudget">{esc(t("budget_clear"))}</button>' if value else "")
+    return f"""<div class="screen"><div class="form-card">{title_row(t("budget_title"), t.lang == "zh")}
+      <p class="note" style="margin:16px 0 0">{esc(t("budget_sub"))}</p>
+      <label class="field-label">{esc(t("amount"))}</label>
+      <label class="row-input"><span style="color:var(--muted)">$</span><input id="budget-input" type="number" inputmode="decimal" min="0" step="any" value="{esc(value)}" placeholder="{esc(t("budget_ph"))}"></label>
+      <div class="form-actions">{primary(t("budget_save"), "saveBudget", extra_class="center")}{clear}</div></div></div>"""
+
+
+def categories(c, p):
+    """管理自訂支出類別"""
+    t = c.t
+    custom = c.custom_cats
+    rows = "".join(
+        f'<div class="list-row">{c.exp_icon_html(name)}<span style="flex:1">{esc(name)}</span>'
+        f'<button class="trash" data-act="removeCategory" data-arg="{esc(name)}" aria-label="{esc(t("remove"))}">{TRASH_ICON}</button></div>'
+        for name in custom) or f'<p class="empty-msg">{esc(t("no_custom"))}</p>'
+    builtin = "".join(f'<span class="pill" style="background:{CAT_COLOR[k]};color:#39305f">{esc(t(k))}</span>' for k in EXP_CATS)
+    return f"""<div class="screen"><div class="form-card">{title_row(t("categories_title"), t.lang == "zh")}
+      <p class="note" style="margin:16px 0 10px">{nl(t("categories_sub"))}</p>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">{builtin}</div>
+      <div class="list-card">{rows}</div>
+      <div class="tag-custom" style="margin-top:16px"><input class="box" id="category-input" maxlength="20" placeholder="{esc(t("category_ph"))}">
+        <button data-act="addCategory">{esc(t("add_category"))}</button></div></div></div>"""
+
+
 def expense_screen(c, p):
     t = c.t
     s = c.ex_summary[c.ex_period]
-    parts = cat_parts(s["categories"])
+    parts = cat_parts(c, s["categories"])
+    shown_parts = [x for x in parts if x["key"] in EXP_CATS or x["value"]]
     legend = "".join(
         f'<div class="r"><i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
-        f'{esc(t(x["key"]))}<b>$&nbsp;&nbsp;{money(x["value"])}</b></div>' for x in parts)
+        f'{esc(c.cat(x["key"]))}<b>$&nbsp;&nbsp;{money(x["value"])}</b></div>' for x in shown_parts[:6])
     chip_icons = [("all", f'<img class="ico" src="{IMG}icon-all.svg" alt="">'),
                   ("Food", f'<img src="{IMG}glyph-food.png" alt="">'),
                   ("Transport", f'<img src="{IMG}glyph-transport.png" alt="">'),
-                  ("Shopping", f'<img src="{IMG}glyph-shopping.png" alt="">'),
-                  ("Others", f'<img class="ico" src="{IMG}icon-others.svg" alt="">')]
-    chips = "".join(f'<button class="chip5" data-act="exCat" data-arg="{k}" aria-pressed="{pressed(c.ex_cat == k)}">'
-                    f'{icon}{esc(t(k))}</button>' for k, icon in chip_icons)
+                  ("Shopping", f'<img src="{IMG}glyph-shopping.png" alt="">')]
+    chip_icons += [(name, TAG_ICON) for name in c.custom_cats]
+    chip_icons += [("Others", f'<img class="ico" src="{IMG}icon-others.svg" alt="">')]
+    chips = "".join(f'<button class="chip5" data-act="exCat" data-arg="{esc(k)}" aria-pressed="{pressed(c.ex_cat == k)}">'
+                    f'{icon}<span class="lbl">{esc(t(k))}</span></button>' for k, icon in chip_icons)
+    chips += (f'<button class="chip5 add" data-act="go" data-arg="categories"><span class="plus">＋</span>'
+              f'<span class="lbl">{esc(t("add_category"))}</span></button>')
 
     rows = []
     for e in period_entries(c):
         note = f' &nbsp;•&nbsp; {esc(e["note"])}' if e["note"] else ""
         when = f' · {fmt_short(e["date"])}' if c.ex_period != "day" else ""
         sign = "+" if e["kind"] == "income" else "$"
+        icon = (f'<img class="cat-ico" src="{exp_icon("Others")}" alt="">' if e["kind"] == "income"
+                else c.exp_icon_html(e["category"]))
         rows.append(f"""
       <div class="list-row exp-row">
-        <img class="cat-ico" src="{exp_icon("Others" if e["kind"] == "income" else e["category"])}" alt="">
-        <div style="flex:1;min-width:0"><div class="t">{esc(c.cat(e["category"]))}</div>
-          <div class="s">{esc(e["title"])}{note}{when}</div></div>
-        <span class="tm">{esc(e["time"])}</span>
-        <span class="amt {e["kind"]}">{sign}&nbsp;{money(e["amount"])}</span>
-        <button class="kebab" data-act="editExpense" data-arg="{e["id"]}" aria-label="{esc(t("edit"))}">⋮</button>
+        <button class="row-main" data-act="editExpense" data-arg="{e["id"]}">{icon}
+          <span class="row-text"><span class="t">{esc(c.cat(e["category"]))}</span>
+          <span class="s">{esc(e["title"])}{note}{when}</span></span>
+          <span class="tm">{esc(e["time"])}</span>
+          <span class="amt {e["kind"]}">{sign}&nbsp;{money(e["amount"])}</span></button>
+        <button class="trash" data-act="deleteExpenseRow" data-arg="{e["id"]}" aria-label="{esc(t("delete"))}">{TRASH_ICON}</button>
       </div>""")
     listing = "".join(rows) or f'<p class="empty-msg">{esc(t("no_expenses"))}</p>'
     label, rng = period_heading(c)
@@ -445,10 +572,11 @@ def expense_screen(c, p):
       <button class="total-card" data-act="openStats">
         <div style="flex:1;min-width:0"><div class="hand">{esc(t("total_expense"))}</div>
           <div class="amt">${money(s["expense"])}</div>{trend(c, s)}{income}</div>
-        {donut(96, 16, parts, center)}
+        {donut(96, 16, shown_parts, center)}
         <div class="legend-sm" style="width:76px">{legend}</div>
       </button>
-      <div class="chips5">{chips}</div>
+      {budget_card(c)}
+      <div class="chips-scroll">{chips}</div>
       <div class="list-card">
         <div class="exp-list-head"><span class="hand">{esc(label)}</span><span style="font:400 12px var(--font)">{esc(rng)}</span>
           <button style="margin-left:auto" data-act="exSort" aria-label="{esc(t("sort_time"))}"><img class="ico" src="{IMG}icon-sort.svg" alt="" style="width:22px;height:22px;{flip}"></button></div>
@@ -461,14 +589,14 @@ def expense_screen(c, p):
 def stats(c, p):
     t = c.t
     s = c.ex_summary[c.ex_period]
-    parts = cat_parts(s["categories"])
+    parts = [x for x in cat_parts(c, s["categories"]) if x["key"] in EXP_CATS or x["value"]]
     label, _ = period_heading(c)
     chips = "".join(
         f'<button class="option" style="justify-content:center;{"background:var(--soft-2)" if c.ex_period == k else ""}" '
         f'data-act="exPeriod" data-arg="{k}">{esc(t("today" if k == "day" else k))}</button>' for k in PERIODS)
     rows = "".join(
         f'<div class="r"><i class="legend-dot" style="background:{x["color"]};width:12px;height:12px"></i>'
-        f'{esc(t(x["key"]))}<b>{money(x["value"])}</b></div>' for x in parts)
+        f'{esc(c.cat(x["key"]))}<b>{money(x["value"])}</b></div>' for x in parts)
     return f"""<div class="screen">{title_row(t("statistics"))}
       <p class="subtitle">{esc(t("stats_sub"))}</p>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">{chips}</div>
@@ -486,9 +614,9 @@ def expense_form(c, p):
     kind = d.get("kind", "expense")
     delete = (f'<button class="btn danger" data-act="deleteExpense">{esc(t("delete_expense"))}</button>'
               if p.get("id") else "")
-    return f"""<div class="screen">
+    return f"""<div class="screen"><div class="form-card">
       {title_row(t("edit_expense") if p.get("id") else t("add_expense"))}
-      <p class="note" style="margin:16px 0 0">{esc(t("expense_form_note"))}</p>
+      <p class="note" style="margin:6px 0 0">{esc(t("expense_form_note"))}</p>
       <label class="field-label">{esc(t("type"))}</label>
       <div class="seg"><button data-act="exKind" data-arg="expense" aria-pressed="{pressed(kind == "expense")}">{esc(t("type_expense"))}</button>
         <button data-act="exKind" data-arg="income" aria-pressed="{pressed(kind == "income")}">{esc(t("type_income"))}</button></div>
@@ -499,14 +627,10 @@ def expense_form(c, p):
       <label class="field-label">{esc(t("date_time"))}</label>
       <div class="row-input"><input type="date" data-bind="date" value="{esc(d.get("date"))}"><input type="time" data-bind="time" value="{esc(d.get("time"))}" style="flex:0 0 96px"><span class="chev">›</span></div>
       <label class="field-label">{esc(t("category"))}</label>
-      <button class="row-input" data-act="pick" data-arg="expenseCategory">{esc(c.cat(d.get("category", "")))}<span class="chev" style="margin-left:auto">›</span></button>
+      <button class="row-input" data-act="pick" data-arg="expenseCategory">{c.exp_icon_html(d.get("category", ""), 22)}{esc(c.cat(d.get("category", "")))}<span class="chev" style="margin-left:auto">›</span></button>
       <label class="field-label">{esc(t("note"))}</label>
       <label class="row-input"><input data-bind="note" maxlength="200" value="{esc(d.get("note"))}"></label>
-      <div class="form-actions">{primary(t("save_expense"), "saveExpense")}{delete}</div></div>"""
-
-
-def expense_saved(c, p):
-    return state_screen(c.t("expense_saved"), c.t("expense_saved_text"), primary(c.t("continue"), "tab", "expense"))
+      <div class="form-actions">{primary(t("save_expense"), "saveExpense", extra_class="center")}{delete}</div></div></div>"""
 
 
 def calendar_screen(c, p):
@@ -626,10 +750,6 @@ def photos(c, p):
       <button class="btn soft" data-act="removePhoto">{esc(t("remove_photo"))}</button></div>"""
 
 
-def journal_saved(c, p):
-    return state_screen(c.t("journal_saved"), c.t("journal_saved_text"), primary(c.t("continue"), "tab", "journal"))
-
-
 def journal_detail(c, p):
     t = c.t
     j = next((x for x in c.data["journals"] if x["id"] == p.get("id")), None)
@@ -669,23 +789,59 @@ def search(c, p):
 def settings_screen(c, p):
     t, s = c.t, c.settings
 
-    def row(act, icon, label):
-        return (f'<button class="set-row" data-act="{act}">{icon}&nbsp; {esc(label)}'
-                f'<span class="chev">›</span></button>')
+    def row(act, icon, label, value=""):
+        val = f'<span class="val">{esc(value)}</span>' if value else ""
+        return (f'<button class="set-row" data-act="{act}"><span class="ic">{icon}</span>{esc(label)}'
+                f'{val}<span class="chev">›</span></button>')
 
+    dark = s["theme"] == "dark"
+    theme_row = (f'<div class="set-row theme-row"><span class="ic">◐</span>{esc(t("theme"))}'
+                 f'<span class="val">{"Dark" if dark else "Light"}</span>'
+                 f'<button class="switch" role="switch" aria-checked="{pressed(dark)}" data-act="toggleTheme" '
+                 f'aria-label="{esc(t("theme"))}"><i></i></button></div>')
+    font_label = t("font_" + s["font_size"])
+    lang_label = "繁體中文" if s["language"] == "zh" else "English"
+    notif_label = s["notify_time"] if s["notifications"] else t("off")
+    budget_label = f'${money(s["monthly_budget"])}' if s["monthly_budget"] else t("not_set")
     return f"""<div class="screen">
       <h1 class="page-title">{esc(t("settings"))}</h1><p class="subtitle">{esc(t("settings_sub"))}</p>
       <button class="profile-card" data-act="go" data-arg="profile"><img class="avatar" src="{avatar_src(s["avatar"])}" alt="">
         <span><b>{esc(s["name"])}</b><small>{esc(t("edit_profile"))}</small></span></button>
+      <h3 class="group">{esc(t("group_prefs"))}</h3>
       <div class="set-list">
-        {row("openTheme", "◐", t("theme"))}
-        {row("openLanguage", "文", t("language"))}
-        {row("openNotif", "◉", t("notifications"))}
+        {theme_row}
+        {row("openFont", "✎", t("font_size"), font_label)}
+        {row("openLanguage", "文", t("language"), lang_label)}
+        {row("openNotif", "◉", t("notifications"), notif_label)}
+      </div>
+      <h3 class="group">{esc(t("group_money"))}</h3>
+      <div class="set-list">
+        {row("go", "$", t("budget_title"), budget_label).replace('data-act="go"', 'data-act="go" data-arg="budget"')}
+        {row("go", "＃", t("categories_title"), t("n_custom", len(c.custom_cats))).replace('data-act="go"', 'data-act="go" data-arg="categories"')}
+      </div>
+      <h3 class="group">{esc(t("group_data"))}</h3>
+      <div class="set-list">{row("go", "⤓", t("data_row")).replace('data-act="go"', 'data-act="go" data-arg="data"')}</div>
+      <h3 class="group">{esc(t("group_other"))}</h3>
+      <div class="set-list">
         {row("openAbout", "♡", t("about"))}
-        {row("replayTutorial", "▷", t("replay_tutorial"))}
-        <button class="set-row danger" data-act="deleteAll">✕&nbsp; {esc(t("delete_all"))}</button>
+        {row("replayTutorial", "↻", t("replay_tutorial"))}
       </div>
       <p class="foot-note">{esc(t("version"))}</p></div>"""
+
+
+def font_size(c, p):
+    t = c.t
+    return _option_screen(c, t("font_title"), t("font_sub"), "setFont", c.settings["font_size"],
+                          [(k, t("font_" + k)) for k in db.FONT_SIZES], "")
+
+
+def data_screen(c, p):
+    t, d = c.t, c.data
+    counts = t("data_counts", len(d["tasks"]), len(d["expenses"]), len(d["journals"]))
+    return f"""<div class="screen">{title_row(t("data_title"))}
+      <p class="note" style="margin:24px 0 12px">{esc(t("data_sub"))}</p>
+      <div class="status-card" style="margin:12px 0 30px">{esc(counts)}</div>
+      <button class="btn danger" data-act="deleteAll">✕&nbsp; {esc(t("delete_all"))}</button></div>"""
 
 
 def profile(c, p):
@@ -784,17 +940,31 @@ def welcome(c, p):
 
 def error(c, p):
     message = translate_error(p.get("message", ""), c.t.lang)
-    return state_screen(c.t("check_again"), message, primary(c.t("error_back"), "back"))
+    return state_screen(c.t("check_again"), message, primary(c.t("error_back"), "back", extra_class="center"))
+
+
+def tutorial_done(c, p):
+    """教學完成畫面"""
+    t = c.t
+    items = "".join(f'<li>{CHECK_MARK}<span>{esc(x)}</span></li>' for x in t("tut_done_items"))
+    return f"""<div class="screen tut-done">
+      <div class="confetti">🎉 ✨ 🌷 ✨ 🎉</div>
+      <img class="panda" src="{IMG}panda-leaves.png" alt="">
+      <h1>{esc(t("tut_done_title"))}</h1><p class="note">{esc(t("tut_done_sub"))}</p>
+      <ul>{items}</ul>
+      {primary(t("start_my_day"), "finishTutorialDone", extra_class="center")}
+      <button class="btn soft center" data-act="replayTutorial">{esc(t("watch_again"))}</button></div>"""
 
 
 SCREENS = {
-    "home": home, "tasks": tasks_screen, "taskForm": task_form, "taskSaved": task_saved, "pick": pick,
-    "expense": expense_screen, "stats": stats, "expenseForm": expense_form, "expenseSaved": expense_saved,
-    "calendar": calendar_screen, "journal": journal_screen, "journalForm": journal_form, "photos": photos,
-    "journalSaved": journal_saved, "journalDetail": journal_detail, "search": search,
+    "home": home, "tasks": tasks_screen, "taskForm": task_form, "pick": pick,
+    "expense": expense_screen, "stats": stats, "expenseForm": expense_form, "budget": budget,
+    "categories": categories, "calendar": calendar_screen, "journal": journal_screen,
+    "journalForm": journal_form, "photos": photos, "journalDetail": journal_detail, "search": search,
     "searchResults": search_results, "settings": settings_screen, "profile": profile, "avatars": avatars,
-    "language": language, "theme": theme, "notif": notif, "about": about, "welcome": welcome, "error": error,
-    "nameSetup": name_setup,
+    "language": language, "theme": theme, "notif": notif, "about": about, "fontSize": font_size,
+    "data": data_screen, "welcome": welcome, "error": error, "nameSetup": name_setup,
+    "tutorialDone": tutorial_done,
 }
 
 
@@ -817,7 +987,7 @@ def modal(t, kind):
             f'<button class="btn soft" data-m="cancel">{esc(t("cancel_keep_editing"))}</button></div></div>')
 
 
-TUTORIAL_STEPS = 5
+TUTORIAL_STEPS = 8
 
 
 def tutorial_card(t, step):
@@ -873,16 +1043,16 @@ def _find(items, item_id):
 
 
 # 換成收入 / 支出時,類別要換成對應清單裡的
-def fix_category(draft):
-    options = INCOME_CATS if draft.get("kind") == "income" else EXP_CATS
+def fix_category(draft, expense_options=EXP_CATS):
+    options = INCOME_CATS if draft.get("kind") == "income" else expense_options
     if draft.get("category") not in options:
         draft["category"] = options[0]
     return draft
 
 
 # ================================================================= ENTRY POINTS
-# app.js 需要的少量提示文字(其餘都在畫面 HTML 裡)
-CLIENT_STRINGS = ("saved", "deleted", "photo_too_large", "conn_error")
+CLIENT_STRINGS = ("saved", "deleted", "photo_too_large", "conn_error", "task_added", "task_updated",
+                  "expense_added", "expense_updated", "journal_saved_toast")
 
 
 def render(screen, params=None, ui=None, draft=None):
@@ -902,13 +1072,14 @@ def render(screen, params=None, ui=None, draft=None):
         html = tutorial_card(c.t, step)
     else:
         if screen == "expenseForm":
-            fix_category(c.draft)
+            fix_category(c.draft, c.exp_cats)
         html = SCREENS[screen](c, params)
     return {
         "html": html,
         "tab": TAB_OF.get(screen),
         "form": screen in FORMS,
         "theme": c.settings["theme"],
+        "font": c.settings["font_size"],
         "lang": c.t.lang,
         "tutorial_done": c.settings["tutorial_done"],
         "needs_name": not c.settings["name"],
@@ -920,7 +1091,8 @@ def render(screen, params=None, ui=None, draft=None):
 def shell():
     """整個 App 的外框(index 頁)。畫面內容之後由 /ui/render 填入。"""
     t = Translator(db.get_settings()["language"])
-    theme_name = db.get_settings()["theme"]
+    settings = db.get_settings()
+    theme_name, font = settings["theme"], settings["font_size"]
     tabs = "".join(
         f'<button data-tab="{tab}"><span class="glyph">{glyph}</span>{label}</button>'
         for tab, glyph, label in [("tasks", "☑", "Check List"), ("expense", "$", "Expense"), ("home", "⌂", "Home"),
@@ -928,7 +1100,7 @@ def shell():
     fonts = ("https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Noto+Sans+TC:wght@400;500;700"
              "&family=Nunito:wght@400;600;700;800&display=swap")
     return f"""<!doctype html>
-<html lang="{"en" if t.lang == "en" else "zh-Hant"}" data-theme="{theme_name}">
+<html lang="{"en" if t.lang == "en" else "zh-Hant"}" data-theme="{theme_name}" data-font="{font}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -940,17 +1112,19 @@ def shell():
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <div id="loading"><div class="box">
-    <div class="msg"><span class="hand">{esc(t("tagline"))}</span><small>{esc(t("loading_text"))}</small></div>
-    <div class="track"><i></i></div></div></div>
   <div id="app">
-    <header class="brand-header"><img src="{IMG}brand-header.png" alt="Trackly — Small steps, big growth."></header>
-    <main id="view"></main>
+    <div id="scroller">
+      <header class="brand-header"><img src="{IMG}brand-header.png" alt="Trackly — Small steps, big growth."></header>
+      <main id="view"></main>
+    </div>
+    <nav class="tabs" id="tabs">{tabs}</nav>
+    <div id="modal-root"></div>
+    <div id="tutorial" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <div id="loading"><div class="box">
+      <div class="msg"><span class="hand">{esc(t("tagline"))}</span><small>{esc(t("loading_text"))}</small></div>
+      <div class="track"><i></i></div></div></div>
   </div>
-  <nav class="tabs" id="tabs">{tabs}</nav>
-  <div id="modal-root"></div>
-  <div id="tutorial" hidden></div>
-  <div id="toast" role="status" hidden></div>
   <script src="/static/api.js"></script>
   <script src="/static/app.js"></script>
 </body>
