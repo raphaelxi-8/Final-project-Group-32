@@ -235,7 +235,14 @@
       await save(() => API.setSettings({ name: state.draft.name, avatar: state.draft.avatar }));
       clearForm(); state.stack.pop(); await render(); toast("saved");
     },
-    deleteAll: () => modal("deleteAll", async () => { await API.resetAll(); tabTo("home", true); toast("deleted"); }),
+    deleteAll: () => modal("deleteAll", async () => { await API.resetAll(); clearForm(); toast("deleted"); askName(); }),
+    setupAvatar: (a) => { state.draft.avatar = a; render(); },
+    saveName: async () => {
+      const saved = await save(() => API.setSettings({ name: state.draft.name, avatar: state.draft.avatar }));
+      clearForm();
+      setRoot(saved.tutorial_done ? "home" : "welcome");
+      render();
+    },
     previewLoading: () => showLoading(1800),
     replayTutorial: () => tutGo(0),
     startTutorial: () => tutGo(0),
@@ -245,7 +252,11 @@
   // ---------- events ----------
   document.addEventListener("click", (ev) => {
     const tabBtn = ev.target.closest("#tabs [data-tab]");
-    if (tabBtn) { if (state.tut === null) tabTo(tabBtn.dataset.tab); return; }
+    if (tabBtn) {
+      const onNameScreen = state.stack.some((s) => s.name === "nameSetup");
+      if (state.tut === null && !onNameScreen) tabTo(tabBtn.dataset.tab);
+      return;
+    }
     const el = ev.target.closest("[data-act]");
     if (!el || !view.contains(el)) return;
     ev.preventDefault();
@@ -337,10 +348,18 @@
     el.hidden = false;
     return new Promise((r) => setTimeout(() => { el.hidden = true; r(); }, ms));
   }
+  /** First launch (or after deleting all data): pick your own name before anything else. */
+  async function askName() {
+    state.draft = await post("/ui/draft", { kind: "profile", ui: state.ui });
+    state.file = null; state.dirty = false;
+    state.stack = [{ name: "nameSetup", params: {} }];
+    return render();
+  }
   async function start() {
     const minWait = new Promise((r) => setTimeout(r, 900));
     const r = await render();
-    if (r && !r.tutorial_done) { state.stack = [{ name: "welcome", params: {} }]; await render(); }
+    if (r && r.needs_name) await askName();
+    else if (r && !r.tutorial_done) { state.stack = [{ name: "welcome", params: {} }]; await render(); }
     await minWait;
     $("#loading").hidden = true;
   }

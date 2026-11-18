@@ -31,7 +31,7 @@ PERIODS = ("day", "week", "month", "year")
 DEFAULT_SETTINGS = {
     "notifications": True,
     "notify_time": "20:00",
-    "name": "小竹",
+    "name": "",               # 第一次開啟 App 時由使用者自己輸入
     "avatar": "panda",        # panda / photo
     "theme": "light",         # light / dark
     "language": "zh",         # zh / en

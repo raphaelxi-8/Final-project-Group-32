@@ -21,7 +21,7 @@ PERIODS = ["day", "week", "month", "year"]
 
 # 每個畫面屬於底部導覽的哪一個分頁
 TAB_OF = {
-    "home": "home", "welcome": "home",
+    "home": "home", "welcome": "home", "nameSetup": "home",
     "tasks": "tasks", "taskForm": "tasks", "taskSaved": "tasks",
     "expense": "expense", "expenseForm": "expense", "expenseSaved": "expense", "stats": "expense",
     "journal": "journal", "journalForm": "journal", "journalSaved": "journal",
@@ -751,10 +751,28 @@ def about(c, p):
       <button class="btn soft" style="font-weight:700;font-family:var(--font)" data-act="previewLoading">{esc(t("preview_loading"))}</button></div>"""
 
 
-# ================================================================= WELCOME / ERROR
+# ================================================================= FIRST LAUNCH / WELCOME / ERROR
+def name_setup(c, p):
+    """第一次開啟:輸入自己的名字、選頭像(樣式沿用設計稿的 Profile 畫面)"""
+    t, d = c.t, c.draft
+    avatars_html = "".join(
+        f'<button data-act="setupAvatar" data-arg="{a}" aria-pressed="{pressed(d.get("avatar") == a)}">'
+        f'<img src="{avatar_src(a)}" alt="{a}"></button>' for a in db.AVATARS)
+    return f"""<div class="screen name-setup">
+      <img class="avatar big" src="{avatar_src(d.get("avatar"))}" alt="">
+      <h1>{esc(t("name_title"))}</h1>
+      <p class="note">{esc(t("name_sub"))}</p>
+      <input class="box" data-bind="name" maxlength="20" autocomplete="nickname" value="{esc(d.get("name"))}" placeholder="{esc(t("name_ph"))}">
+      <label class="field-label">{esc(t("name_avatar"))}</label>
+      <div class="avatar-grid">{avatars_html}</div>
+      <div class="form-actions">{primary(t("continue"), "saveName")}</div>
+      <p class="note" style="text-align:center;margin-top:16px">{esc(t("name_hint"))}</p></div>"""
+
+
 def welcome(c, p):
     t = c.t
-    return f"""<div class="screen welcome">
+    hello = f'<div class="tag">{esc(t("hello", c.settings["name"]))}</div>' if c.settings["name"] else ""
+    return f"""<div class="screen welcome">{hello}
       <div class="tag">{esc(t("tagline"))}</div>
       <img class="ph" src="{IMG}sample-photo.png" alt="">
       <h1>{esc(t("welcome"))}</h1><p class="sub">{esc(t("welcome_sub"))}</p>
@@ -776,6 +794,7 @@ SCREENS = {
     "journalSaved": journal_saved, "journalDetail": journal_detail, "search": search,
     "searchResults": search_results, "settings": settings_screen, "profile": profile, "avatars": avatars,
     "language": language, "theme": theme, "notif": notif, "about": about, "welcome": welcome, "error": error,
+    "nameSetup": name_setup,
 }
 
 
@@ -892,6 +911,7 @@ def render(screen, params=None, ui=None, draft=None):
         "theme": c.settings["theme"],
         "lang": c.t.lang,
         "tutorial_done": c.settings["tutorial_done"],
+        "needs_name": not c.settings["name"],
         "mood": c.data["mood"],
         "strings": {k: c.t(k) for k in CLIENT_STRINGS},
     }

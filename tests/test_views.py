@@ -46,6 +46,7 @@ SCREEN_PARAMS = [
     ("calendar", {"kind": "journal"}), ("calendar", {"kind": "expense"}), ("journal", {}),
     ("journalSaved", {}), ("search", {}), ("settings", {}), ("language", {}), ("theme", {}), ("notif", {}),
     ("about", {}), ("welcome", {}), ("error", {"message": "Amount must be greater than 0"}),
+    ("nameSetup", {}),
 ]
 
 
@@ -271,3 +272,35 @@ def test_error_messages_are_translated(client, message, zh):
     assert zh in render(client, "error", {"message": message})["html"]
     client.put("/api/settings", json={"language": "en"})
     assert message in render(client, "error", {"message": message})["html"]
+
+
+# ---------- first launch: pick your own name ----------
+def test_new_user_must_pick_a_name(client):
+    r = render(client, "home")
+    assert r["needs_name"] is True
+    draft = client.post("/ui/draft", json={"kind": "profile", "ui": UI}).get_json()
+    assert draft == {"name": "", "avatar": "panda"}
+    html = render(client, "nameSetup", draft=draft)["html"]
+    assert "嗨！該怎麼稱呼你？" in html and 'data-bind="name"' in html
+    assert 'data-act="setupAvatar" data-arg="panda" aria-pressed="true"' in html
+    assert 'data-act="saveName"' in html
+
+
+def test_after_picking_a_name(client):
+    client.put("/api/settings", json={"name": "阿明", "avatar": "photo"})
+    r = render(client, "welcome")
+    assert r["needs_name"] is False
+    assert "嗨，阿明！" in r["html"]
+    assert "阿明" in render(client, "settings")["html"]
+    client.put("/api/settings", json={"language": "en"})
+    assert "Hi, 阿明!" in render(client, "welcome")["html"]
+
+
+def test_empty_name_error_is_translated(client):
+    assert "暱稱不能空白。" in render(client, "error", {"message": "Nickname is required"})["html"]
+
+
+def test_reset_asks_for_name_again(client):
+    client.put("/api/settings", json={"name": "阿明"})
+    client.post("/api/reset")
+    assert render(client, "home")["needs_name"] is True

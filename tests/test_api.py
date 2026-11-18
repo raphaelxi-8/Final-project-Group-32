@@ -306,7 +306,7 @@ def test_mood(client):
 
 def test_settings_partial_update(client):
     s = client.put("/api/settings", json={"notifications": False}).get_json()
-    assert s["notifications"] is False and s["name"] == "小竹"
+    assert s["notifications"] is False and s["name"] == ""      # no name until the user picks one
     s = client.put("/api/settings", json={"name": " 阿明 ", "theme": "dark", "language": "en",
                                           "avatar": "photo", "notify_time": "8:30",
                                           "tutorial_done": True}).get_json()
@@ -321,6 +321,8 @@ def test_settings_partial_update(client):
     ({"language": "fr"}, "Unknown language"),
     ({"avatar": "cat"}, "Unknown avatar"),
     ({"name": ""}, "Nickname is required"),
+    ({"name": "   "}, "Nickname is required"),
+    ({"name": "x" * 21}, "Nickname is too long (max 20 characters)"),
     ({"notify_time": ""}, "Please enter a valid time"),
     ({"color": "red"}, "Unknown setting: color"),
 ])
@@ -363,5 +365,5 @@ def test_reset_all(client, photo_dir):
     data = client.get("/api/data?day=2026-11-18").get_json()
     assert data["expenses"] == [] and data["tasks"] == [] and data["journals"] == []
     assert data["mood"] == "" and data["settings"]["notifications"] is True
-    assert data["settings"]["name"] == "小竹"
+    assert data["settings"]["name"] == ""                      # asked again after a reset
     assert os.listdir(photo_dir) == []
