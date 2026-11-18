@@ -117,7 +117,8 @@ def _time(value):
     value = str(value or "").strip()
     if value:
         try:
-            datetime.strptime(value, "%H:%M")
+            # 統一成 HH:MM(例如 9:5 -> 09:05),否則字串比較開始/結束時間會出錯
+            value = datetime.strptime(value, "%H:%M").strftime("%H:%M")
         except ValueError:
             raise ValueError("Please enter a valid time")
     return value

@@ -1,0 +1,281 @@
+"""End-to-end tests of the Trackly API (the same calls the UI will make).
+Run with:  python -m pytest
+"""
+import base64
+import os
+
+import pytest
+
+# Smallest valid images for upload tests
+PNG = base64.b64encode(
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06"
+    b"\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01"
+    b"\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82").decode()
+PNG_URL = "data:image/png;base64," + PNG
+
+
+def expense(**kw):
+    d = {"title": "Lunch", "amount": 120, "category": "Food",
+         "kind": "expense", "date": "2026-11-18", "note": ""}
+    d.update(kw)
+    return d
+
+
+def task(**kw):
+    d = {"title": "Study", "date": "2026-11-18", "start": "09:00", "end": "10:00",
+         "category": "School", "note": ""}
+    d.update(kw)
+    return d
+
+
+def journal(**kw):
+    d = {"date": "2026-11-18", "mood": "😊", "title": "Good day",
+         "body": "Went hiking", "photo": "🌄"}
+    d.update(kw)
+    return d
+
+
+# ---------- general ----------
+def test_empty_data(client):
+    r = client.get("/api/data?day=2026-11-18")
+    assert r.status_code == 200
+    data = r.get_json()
+    assert data["expenses"] == [] and data["tasks"] == [] and data["journals"] == []
+    assert data["mood"] == "😊"
+    assert data["settings"] == {"notifications": True}
+    assert data["summary"]["day"] == {"start": "2026-11-18", "end": "2026-11-18",
+                                      "income": 0, "expense": 0, "total": 0}
+
+
+def test_bad_day_param(client):
+    r = client.get("/api/data?day=18-11-2026")
+    assert r.status_code == 400
+    assert r.get_json()["error"] == "Please enter a valid date"
+
+
+def test_non_json_body_rejected(client):
+    r = client.post("/api/expenses", data="hello", content_type="text/plain")
+    assert r.status_code == 400
+    assert r.get_json()["error"] == "Invalid request"
+
+
+def test_index_without_ui_file_is_404(client):
+    # static/index.html does not exist yet; this flips once the UI is added
+    if os.path.exists(os.path.join(os.path.dirname(__file__), "..", "static", "index.html")):
+        assert client.get("/").status_code == 200
+    else:
+        assert client.get("/").status_code == 404
+
+
+# ---------- expenses ----------
+def test_expense_crud(client):
+    r = client.post("/api/expenses", json=expense())
+    assert r.status_code == 201
+    e = r.get_json()
+    assert e["title"] == "Lunch" and e["amount"] == 120 and e["kind"] == "expense"
+
+    r = client.put(f"/api/expenses/{e['id']}", json=expense(title="Dinner", amount=200))
+    assert r.status_code == 200
+    assert r.get_json()["title"] == "Dinner"
+
+    assert client.delete(f"/api/expenses/{e['id']}").get_json() == {"ok": True}
+    assert client.get("/api/data").get_json()["expenses"] == []
+
+
+def test_expenses_sorted_newest_first(client):
+    client.post("/api/expenses", json=expense(title="old", date="2026-11-01"))
+    client.post("/api/expenses", json=expense(title="new", date="2026-11-18"))
+    titles = [e["title"] for e in client.get("/api/data").get_json()["expenses"]]
+    assert titles == ["new", "old"]
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"amount": 0}, "Amount must be greater than 0"),
+    ({"amount": -5}, "Amount must be greater than 0"),
+    ({"amount": "abc"}, "Amount must be a number"),
+    ({"amount": "nan"}, "Amount must be greater than 0"),
+    ({"title": "  "}, "Title is required"),
+    ({"title": "x" * 61}, "Title is too long (max 60 characters)"),
+    ({"category": ""}, "Category is required"),
+    ({"kind": "gift"}, "Type must be expense or income"),
+    ({"date": "2026-02-30"}, "Please enter a valid date"),
+    ({"note": "x" * 201}, "Note is too long (max 200 characters)"),
+])
+def test_expense_validation(client, bad, message):
+    r = client.post("/api/expenses", json=expense(**bad))
+    assert r.status_code == 400
+    assert r.get_json()["error"] == message
+
+
+def test_missing_expense_is_404(client):
+    assert client.put("/api/expenses/999", json=expense()).status_code == 404
+    r = client.delete("/api/expenses/999")
+    assert r.status_code == 404
+    assert r.get_json()["error"] == "That item no longer exists"
+
+
+def test_summary_day_week_month(client):
+    # 2026-11-18 is a Wednesday -> week is Mon 16 .. Sun 22
+    client.post("/api/expenses", json=expense(amount=100, date="2026-11-18"))
+    client.post("/api/expenses", json=expense(amount=500, kind="income", date="2026-11-18"))
+    client.post("/api/expenses", json=expense(amount=50, date="2026-11-16"))   # same week
+    client.post("/api/expenses", json=expense(amount=30, date="2026-11-23"))   # next week
+    client.post("/api/expenses", json=expense(amount=7, date="2026-10-31"))    # last month
+
+    s = client.get("/api/summary?day=2026-11-18").get_json()
+    assert s["day"] == {"start": "2026-11-18", "end": "2026-11-18",
+                        "income": 500, "expense": 100, "total": 400}
+    assert (s["week"]["start"], s["week"]["end"]) == ("2026-11-16", "2026-11-22")
+    assert s["week"]["expense"] == 150 and s["week"]["total"] == 350
+    assert (s["month"]["start"], s["month"]["end"]) == ("2026-11-01", "2026-11-30")
+    assert s["month"]["expense"] == 180 and s["month"]["total"] == 320
+
+
+def test_month_end_february(client):
+    s = client.get("/api/summary?day=2028-02-10").get_json()   # leap year
+    assert s["month"]["end"] == "2028-02-29"
+
+
+# ---------- tasks ----------
+def test_task_crud_and_toggle(client):
+    r = client.post("/api/tasks", json=task())
+    assert r.status_code == 201
+    t = r.get_json()
+    assert t["done"] is False and t["start"] == "09:00" and t["end"] == "10:00"
+
+    t = client.post(f"/api/tasks/{t['id']}/toggle").get_json()
+    assert t["done"] is True
+    # editing keeps the done flag
+    t = client.put(f"/api/tasks/{t['id']}", json=task(title="Study more")).get_json()
+    assert t["title"] == "Study more" and t["done"] is True
+    t = client.post(f"/api/tasks/{t['id']}/toggle").get_json()
+    assert t["done"] is False
+
+    assert client.delete(f"/api/tasks/{t['id']}").get_json() == {"ok": True}
+    assert client.get("/api/data").get_json()["tasks"] == []
+
+
+def test_task_times_optional(client):
+    r = client.post("/api/tasks", json=task(start="", end=""))
+    assert r.status_code == 201
+    assert r.get_json()["start"] == ""
+
+
+def test_task_short_time_format(client):
+    # "9:00" -> "10:00" must be accepted and stored as 09:00
+    r = client.post("/api/tasks", json=task(start="9:00", end="10:00"))
+    assert r.status_code == 201
+    assert r.get_json()["start"] == "09:00"
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"start": "11:00", "end": "10:00"}, "End time must be after start time"),
+    ({"start": "25:00"}, "Please enter a valid time"),
+    ({"title": ""}, "Task name is required"),
+    ({"category": ""}, "Category is required"),
+    ({"date": ""}, "Please enter a valid date"),
+])
+def test_task_validation(client, bad, message):
+    r = client.post("/api/tasks", json=task(**bad))
+    assert r.status_code == 400
+    assert r.get_json()["error"] == message
+
+
+def test_toggle_missing_task_is_404(client):
+    assert client.post("/api/tasks/999/toggle").status_code == 404
+
+
+# ---------- journals ----------
+def test_journal_without_photo(client):
+    r = client.post("/api/journals", json=journal())
+    assert r.status_code == 201
+    j = r.get_json()
+    assert j["photo"] == "🌄" and j["photo_url"] == ""
+
+
+def test_journal_photo_lifecycle(client, photo_dir):
+    j = client.post("/api/journals", json=journal(photo_data=PNG_URL)).get_json()
+    assert j["photo_url"].startswith("/photos/") and j["photo_url"].endswith(".png")
+    first = j["photo_url"]
+    assert client.get(first).status_code == 200
+    assert len(os.listdir(photo_dir)) == 1
+
+    # edit without photo_data keeps the picture
+    j = client.put(f"/api/journals/{j['id']}", json=journal(title="Edited")).get_json()
+    assert j["photo_url"] == first
+
+    # replacing deletes the old file
+    j = client.put(f"/api/journals/{j['id']}", json=journal(photo_data=PNG_URL)).get_json()
+    assert j["photo_url"] != first
+    assert len(os.listdir(photo_dir)) == 1
+
+    # remove_photo clears it
+    j = client.put(f"/api/journals/{j['id']}", json=journal(remove_photo=True)).get_json()
+    assert j["photo_url"] == ""
+    assert os.listdir(photo_dir) == []
+
+
+def test_journal_delete_removes_photo(client, photo_dir):
+    j = client.post("/api/journals", json=journal(photo_data=PNG_URL)).get_json()
+    assert client.delete(f"/api/journals/{j['id']}").get_json() == {"ok": True}
+    assert os.listdir(photo_dir) == []
+
+
+@pytest.mark.parametrize("photo_data, message", [
+    ("data:image/bmp;base64," + PNG, "Unsupported image type (use JPG, PNG, GIF or WEBP)"),
+    ("data:image/jpeg;base64," + PNG, "The file is not a valid image"),
+    ("data:image/png;base64,!!!", "Invalid image data"),
+    ("not a data url", "Unsupported image type (use JPG, PNG, GIF or WEBP)"),
+])
+def test_journal_bad_photo(client, photo_dir, photo_data, message):
+    r = client.post("/api/journals", json=journal(photo_data=photo_data))
+    assert r.status_code == 400
+    assert r.get_json()["error"] == message
+    assert not os.path.exists(photo_dir) or os.listdir(photo_dir) == []
+
+
+def test_journal_invalid_fields_do_not_leave_photo(client, photo_dir):
+    r = client.post("/api/journals", json=journal(title="", photo_data=PNG_URL))
+    assert r.status_code == 400
+    assert r.get_json()["error"] == "Title is required"
+    assert os.listdir(photo_dir) == []
+
+
+def test_journal_body_required(client):
+    r = client.post("/api/journals", json=journal(body=""))
+    assert r.status_code == 400
+    assert r.get_json()["error"] == "Your thoughts is required"
+
+
+def test_photo_path_traversal_blocked(client):
+    assert client.get("/photos/../db.py").status_code == 404
+
+
+# ---------- mood, settings, reset ----------
+def test_mood(client):
+    assert client.post("/api/mood", json={"date": "2026-11-18", "mood": "😄"}).get_json() == {"mood": "😄"}
+    assert client.get("/api/data?day=2026-11-18").get_json()["mood"] == "😄"
+    assert client.get("/api/data?day=2026-11-17").get_json()["mood"] == "😊"   # default
+    r = client.post("/api/mood", json={"date": "2026-11-18", "mood": "🍕"})
+    assert r.status_code == 400 and r.get_json()["error"] == "Unknown mood"
+
+
+def test_settings(client):
+    assert client.put("/api/settings", json={"notifications": False}).get_json() == {"notifications": False}
+    assert client.get("/api/data").get_json()["settings"] == {"notifications": False}
+    r = client.put("/api/settings", json={"notifications": "no"})
+    assert r.status_code == 400
+
+
+def test_reset_all(client, photo_dir):
+    client.post("/api/expenses", json=expense())
+    client.post("/api/tasks", json=task())
+    client.post("/api/journals", json=journal(photo_data=PNG_URL))
+    client.post("/api/mood", json={"date": "2026-11-18", "mood": "😄"})
+    client.put("/api/settings", json={"notifications": False})
+
+    assert client.post("/api/reset").get_json() == {"ok": True}
+    data = client.get("/api/data?day=2026-11-18").get_json()
+    assert data["expenses"] == [] and data["tasks"] == [] and data["journals"] == []
+    assert data["mood"] == "😊" and data["settings"] == {"notifications": True}
+    assert os.listdir(photo_dir) == []
