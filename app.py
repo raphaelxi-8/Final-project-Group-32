@@ -152,4 +152,4 @@ def api_reset():
 
 if __name__ == "__main__":
     print("Trackly is running -> http://127.0.0.1:5050  (Ctrl+C to stop)")
-    app.run(host="127.0.0.1", port=5050, debug=False)
+    app.run(host="0.0.0.0", port=5050, debug=False)
