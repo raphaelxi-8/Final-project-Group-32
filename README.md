@@ -1,33 +1,163 @@
-# Trackly(Flask + SQLite)
+# Trackly 🐼
 
-## 執行方式
-1. 安裝 Python 3.9 以上
+**Small steps, big growth.** 一個結合 **待辦清單、記帳、日記** 的手機 App(期末專題)。
+後端用 Python(Flask + SQLite),畫面也由 Python 產生,外觀依照我們的 Figma 設計稿「Trackly 設計圖」。
+
+[English version below](#english)
+
+---
+
+## 功能
+
+| 分頁 | 可以做什麼 |
+|---|---|
+| **Home** | 今天的日期、選今日心情、最新日記照片、今天的待辦、今天的花費(可切換 日 / 週 / 月 / 年) |
+| **Check List** | 依日期新增 / 編輯 / 刪除任務,勾選完成,依類別(Study、Life、Health、Others)篩選,完成進度條 |
+| **Expense** | 記錄支出與收入(含時間),Today / Week / Month / Year 統計、各類別甜甜圈圖、和上一期比較、月曆、Statistics 頁 |
+| **Journal** | 寫日記(心情、標題、內容、照片、標籤),週曆、月曆、搜尋、日記詳細頁 |
+| **Set** | 個人資料(名字、頭像)、淺色 / 深色主題、繁體中文 / English、提醒時間、重新播放教學、刪除所有資料 |
+
+第一次開啟時會先請使用者 **輸入自己的名字、選頭像**,接著是歡迎畫面與 5 步驟新手教學。
+
+---
+
+## 在電腦上執行
+
+1. 安裝 **Python 3.9 以上**(我們用 3.13 測試)。
+2. 在專案資料夾打開終端機,安裝套件:
+   ```
+   pip install -r requirements.txt
+   ```
+3. 啟動:
+   ```
+   python app.py
+   ```
+4. 瀏覽器開啟 **http://127.0.0.1:5050**。按 `F12` → 切換成手機尺寸,看起來就像手機。
+5. 要停止就在終端機按 `Ctrl + C`。
+
+第一次執行會自動建立 `trackly.db`(所有資料)和 `photos/`(日記照片)。
+
+> 字體從 Google Fonts 載入,電腦需要連網才會是設計稿的字體;沒網路也能用,只是字體不同。
+
+## 在手機上執行
+
+資料存在電腦上,手機用瀏覽器連到電腦:
+
+1. 打開 `app.py`,把最下面的 `host="127.0.0.1"` 改成 `host="0.0.0.0"`(預設只有這台電腦能連)。
+2. 電腦執行 `python app.py`。Windows 若詢問網路權限,選 **私人網路**。
+3. 電腦執行 `ipconfig`,找到 **IPv4 位址**,例如 `192.168.1.23`。
+4. 手機連 **同一個 Wi-Fi**,瀏覽器開 `http://192.168.1.23:5050`(換成你的位址)。
+5. 想要像 App 一樣:瀏覽器選單 →「加入主畫面」。
+
+> 學校 / 公共 Wi-Fi 常常不讓裝置互連。連不上時,改用手機熱點,讓電腦連手機的熱點。
+
+---
+
+## 程式怎麼運作
+
+```
+ 手機 / 瀏覽器                          電腦(python app.py)
+ ┌──────────────────┐  「給我 Expense    ┌──────────────────────────────┐
+ │ static/app.js    │ ──  畫面」 ──▶    │ app.py    收到請求            │
+ │ (點擊、輸入)      │                   │   ↓                          │
+ │                  │                   │ views.py  用 Python 產生畫面  │
+ │ static/style.css │ ◀── 畫好的 HTML ── │   ↓ 需要資料                  │
+ │ (顏色、版面)      │                   │ db.py     讀寫 trackly.db     │
+ └──────────────────┘                   └──────────────────────────────┘
+```
+
+| 檔案 | 白話說明 |
+|---|---|
+| `app.py` | **櫃台**:接收每個請求(存一筆支出、顯示某個畫面),交給對的人處理 |
+| `db.py` | **檔案櫃**:所有資料的讀寫與檢查(例如「金額要大於 0」) |
+| `views.py` | **畫家**:每個畫面一個 Python 函式(`home`、`tasks_screen`、`expense_screen`…),回傳該畫面的 HTML |
+| `i18n.py` | **字典**:所有介面文字,中文 `ZH`、英文 `EN`,還有錯誤訊息的中文版 |
+| `static/style.css` | **外觀**:設計稿的顏色、大小、間距(最上面的 `--accent` 就是主色紫色) |
+| `static/app.js` | **手機端小幫手**:記得目前在哪個畫面、把點擊送給 Python、處理選照片 |
+| `static/api.js` | 呼叫後端 API 的函式清單 |
+| `static/img/` | 從 Figma 匯出的圖片(熊貓、圖示、照片) |
+| `tests/` | **自動測試**(135 個),確認功能都正常 |
+| `API.md` | 後端 API 的詳細說明 |
+
+## 想改東西時
+
+| 想改… | 去改… | 改完要… |
+|---|---|---|
+| 某段文字 / 翻譯 | `i18n.py` | 重開 `python app.py`,重新整理 |
+| 某個畫面顯示的內容 | `views.py` 裡那個畫面的函式 | 重開 `python app.py`,重新整理 |
+| 顏色、大小、間距 | `static/style.css` | 直接重新整理 |
+| 資料規則(例如名字長度上限) | `db.py` | 重開 `python app.py` |
+
+改完之後執行測試,確認沒有弄壞東西:
+```
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+## 資料
+
+- 全部存在 **`trackly.db`**(SQLite 檔案),照片在 **`photos/`**。這兩個 **不會** 上傳到 GitHub(寫在 `.gitignore`),每個人電腦上的資料各自獨立。
+- 想清空:App 裡 Set →「刪除所有資料」,或直接刪掉 `trackly.db` 和 `photos/`。
+- 資料表:
+  - `expenses`:title、amount、category、kind(expense / income)、date、time、note
+  - `tasks`:title、date、start_time、end_time、category、note、done
+  - `journals`:date、mood(happy / calm / tired / sad)、title、body、emoji、tags、photo_path
+  - `kv`:每日心情與所有設定(名字、頭像、主題、語言、提醒)
+- 舊版的 `trackly.db` 開啟時會自動升級,資料不會不見。
+
+## Git 小抄
+
+```
+git branch                       # 看自己在哪個分支(有 * 的那個)
+git switch ui-integration        # 切換分支
+git status                       # 看改了哪些檔案
+git add -A                       # 把改動加入這次的存檔
+git commit -m "說明這次改了什麼"   # 存檔(commit)
+git push -u origin ui-integration  # 上傳分支到 GitHub
+```
+
+---
+
+<a id="english"></a>
+## English
+
+**Trackly** is a mobile-first app that combines a **to-do list, expense tracker and journal**.
+Python (Flask + SQLite) runs the backend *and* draws every screen; the look follows our Figma design.
+
+### Run it on a computer
+
+1. Install **Python 3.9+** (tested on 3.13).
 2. `pip install -r requirements.txt`
 3. `python app.py`
-4. 瀏覽器開啟 http://127.0.0.1:5050(建議按 F12 切換成手機尺寸檢視)
+4. Open **http://127.0.0.1:5050** (press `F12` and switch to a phone-sized view). Stop with `Ctrl + C`.
 
-第一次執行會自動建立 `trackly.db`(資料)與 `photos/`(日記照片)。
+`trackly.db` (data) and `photos/` (journal photos) are created on the first run.
+Fonts come from Google Fonts, so the computer needs internet for the exact design look.
 
-## 檔案說明
-- `app.py`:Flask 路由(網頁 + API),只處理請求與回應
-- `db.py`:資料庫操作與輸入驗證
-- `views.py`:每個畫面的 HTML(依照 Figma 設計稿,用 Python 產生)
-- `i18n.py`:介面文字(繁體中文 / English)
-- `static/app.js`:手機上的小幫手,負責點擊、表單輸入與上傳照片
-- `static/api.js`:呼叫後端 API 的函式
-- `static/style.css`、`static/img/`:設計稿的顏色、字體與圖片
-- `tests/`:自動測試,執行 `python -m pytest`
-- `API.md`:API 說明
+### Run it on a phone
 
-## 資料表
-- `expenses`:記帳(title、amount、category、kind=expense/income、date、note)
-- `tasks`:Check List(title、date、start_time、end_time、category、note、done)
-- `journals`:Journal(date、mood、title、body、emoji、photo_path)
-- `kv`:每日心情、通知開關
+1. In `app.py`, change `host="127.0.0.1"` to `host="0.0.0.0"` (by default only this computer can connect).
+2. Run `python app.py`; if Windows asks, allow **Private networks**.
+3. Run `ipconfig` and note the **IPv4 Address**, e.g. `192.168.1.23`.
+4. On a phone on the **same Wi-Fi**, open `http://192.168.1.23:5050`.
+5. Optional: browser menu → "Add to Home Screen".
 
-## 相對於原本 UI 檔案的修改
-1. `today()` 改用本地日期(原本用 UTC,台灣凌晨 0~8 點會變成前一天)
-2. 移除範例資料,改由資料庫載入
-3. Expense:表單新增 Type(Expense / Income)、新增 Income 篩選、新增日/週/月的 Income・Expense・Total 卡片
-4. Journal:可上傳照片(原本只能選表情),列表與 Home 會顯示照片
-5. Set:Data & Privacy 的說明改成資料存在 trackly.db,並加入「Delete all data」
+School/public Wi-Fi often blocks this; use the phone's hotspot instead.
+
+### How it fits together
+
+The phone shows screens and sends taps (`static/app.js`). The computer receives each request (`app.py`),
+builds the screen in Python (`views.py`, text from `i18n.py`) and reads/writes data (`db.py` → `trackly.db`).
+`static/style.css` and `static/img/` hold the design's colors, fonts and images.
+
+| To change… | Edit… | Then… |
+|---|---|---|
+| Text or translations | `i18n.py` | restart `python app.py`, refresh |
+| What a screen shows | its function in `views.py` | restart, refresh |
+| Colors, sizes, spacing | `static/style.css` | just refresh |
+| Data rules | `db.py` | restart |
+
+Run the tests after a change: `pip install -r requirements-dev.txt`, then `python -m pytest`.
+
+Data lives in `trackly.db` and `photos/`; both are git-ignored, so everyone keeps their own data.
+See **[API.md](API.md)** for every endpoint.

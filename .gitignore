@@ -2,3 +2,4 @@ trackly.db
 photos/
 __pycache__/
 .pytest_cache/
+.claude/

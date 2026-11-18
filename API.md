@@ -1,4 +1,4 @@
-# Trackly API guide (for the UI)
+# Trackly API guide
 
 The backend is `app.py` (routes) + `db.py` (data) + `views.py` (screens) + `i18n.py` (text).
 Start it with `python app.py` and it serves:
@@ -77,7 +77,7 @@ Optional `?day=YYYY-MM-DD` chooses which day the mood and the summary are for (d
 
 ### Summary only — `GET /api/summary`
 
-Same `summary` object as above (`{day, week, month}`), optional `?day=`.
+Same `summary` object as above (`{day, week, month, year}`), optional `?day=`.
 Call it after adding / editing / deleting an expense to refresh the cards.
 
 ---
@@ -203,7 +203,7 @@ Read it back through `GET /api/data?day=...` (`mood`, `""` when not chosen yet).
 Send only the fields you want to change. Response: all settings.
 
 ```json
-{ "notifications": true, "notify_time": "20:00", "name": "小竹", "avatar": "panda",
+{ "notifications": true, "notify_time": "20:00", "name": "", "avatar": "panda",
   "theme": "light", "language": "zh", "tutorial_done": false }
 ```
 
@@ -211,15 +211,15 @@ Send only the fields you want to change. Response: all settings.
 |---|---|
 | `notifications`, `tutorial_done` | `true` / `false` |
 | `notify_time` | time `"HH:MM"` |
-| `name` | nickname, 1–20 characters |
+| `name` | nickname, 1–20 characters. Starts empty: the app asks for it on first launch |
 | `avatar` | `panda` or `photo` |
 | `theme` | `light` or `dark` |
 | `language` | `zh` or `en` |
 
 ## Delete all data — `POST /api/reset`
 
-Deletes every expense, task, journal (and their pictures), moods and settings. Response `{"ok": true}`.
-Ask the user to confirm first, then call `GET /api/data` again to redraw the empty app.
+Deletes every expense, task, journal (and their pictures), moods and settings — including the
+name, so the app asks for it again. Response `{"ok": true}`. Ask the user to confirm first.
 
 ---
 
@@ -233,8 +233,23 @@ The screens are drawn in Python (`views.py`). `static/app.js` asks for one like 
   "draft": null }
 ```
 
-and gets back `{ "html": "...", "tab": "expense", "form": false, "theme": "light", "lang": "zh", ... }`.
-Screen names are the keys of `views.SCREENS`, plus `modal` (`params.kind`) and `tutorial` (`params.step`).
+and gets back:
+
+| Field | Meaning |
+|---|---|
+| `html` | the finished screen |
+| `tab` | which bottom tab to highlight (`home`, `tasks`, `expense`, `journal`, `settings`) |
+| `form` | `true` on screens with unsaved input (leaving asks "離開編輯畫面？") |
+| `theme`, `lang` | current theme and language |
+| `needs_name` | `true` until the user has picked a name (show the `nameSetup` screen) |
+| `tutorial_done` | `false` until the tutorial was finished or skipped (show `welcome`) |
+| `mood` | today's mood |
+| `strings` | the few messages `app.js` shows itself (saved / deleted / photo too large) |
+
+Screen names are the keys of `views.SCREENS` (`home`, `tasks`, `taskForm`, `expense`, `stats`, `calendar`,
+`journal`, `journalForm`, `settings`, `nameSetup`, `welcome`, `error`, …), plus `modal` (`params.kind`)
+and `tutorial` (`params.step`, 0–4). The `ui` object carries the current filters and selected dates; anything
+left out falls back to today / "all".
 
 `POST /ui/draft` with `{ "kind": "task" | "expense" | "journal" | "profile", "id": 3, "ui": {...} }`
 returns the starting values of a form (empty for new items, saved values when editing).
