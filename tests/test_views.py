@@ -117,7 +117,7 @@ def test_checklist_empty_day(client):
 def test_expense_screen_totals_trend_and_list(client):
     seed(client)
     html = render(client, "expense", ui={**UI, "ex": {"period": "day", "refDay": DAY, "cat": "all"}})["html"]
-    assert '<div class="amt">$200</div>' in html
+    assert re.search(r'class="amt"[^>]*>\$200</div>', html)
     assert "300%" in html and "than yesterday" in html        # 200 vs 50 yesterday
     assert "收入 $500 · 結餘 $300" in html
     assert html.index("Lunch") < html.index("MRT")           # newest time first
@@ -128,7 +128,7 @@ def test_expense_screen_totals_trend_and_list(client):
 def test_expense_screen_for_another_day(client):
     seed(client)
     html = render(client, "expense", ui={**UI, "ex": {"period": "day", "refDay": "2026-11-17"}})["html"]
-    assert '<div class="amt">$50</div>' in html and "2026 / 11 / 17" in html
+    assert re.search(r'class="amt"[^>]*>\$50</div>', html) and "2026 / 11 / 17" in html
 
 
 def test_stats_year(client):
@@ -361,8 +361,8 @@ def test_custom_categories_everywhere(client):
                                        "date": DAY, "time": "", "note": ""})
     html = render(client, "expense")["html"]
     assert 'data-act="exCat" data-arg="Coffee"' in html and 'data-act="go" data-arg="categories"' in html
-    assert "Coffee<b>$&nbsp;&nbsp;90</b>" in html                  # own slice in the legend
-    assert "Others<b>$&nbsp;&nbsp;10</b>" in html                  # unknown category -> Others
+    assert "Coffee<b>$&nbsp;90</b>" in html                        # own slice in the legend
+    assert "Others<b>$&nbsp;10</b>" in html                        # unknown category -> Others
     only = render(client, "expense", ui={**UI, "ex": {"cat": "Coffee"}})["html"]
     assert "latte" in only and "gift" not in only
     picker = render(client, "pick", {"kind": "expenseCategory"}, draft={"kind": "expense", "category": "Coffee"})["html"]
@@ -426,3 +426,34 @@ def test_uploaded_avatar_is_shown(client):
     draft = client.post("/ui/draft", json={"kind": "profile", "ui": UI}).get_json()
     html = render(client, "avatars", draft=draft)["html"]
     assert f'<label class="upload-tile" aria-pressed="true"><img src="{url}"' in html
+
+
+# ---------- big numbers stay readable ----------
+def test_number_helpers():
+    import views as v
+    assert v.short(320) == "320" and v.short(9999) == "9,999"
+    assert v.short(25000) == "2.5萬" and v.short(25000, "en") == "25K"
+    assert v.short(128080554.43) == "1.28億" and v.short(128080554.43, "en") == "128M"
+    assert v.short(999999) == "100萬" and v.short(999999, "en") == "1M"
+    assert v.short(999999999, "en") == "1B" and v.short(-39191666) == "-3919萬"
+    assert v.dollars(-39191666.43) == "-$39,191,666.43"
+    assert v.smart(4500000) == "4,500,000" and v.smart(123456789) == "1.23億"
+    assert v.fit("$320", 42, 132) == 42 and v.fit("$123,456,789", 20, 104) < 20
+
+
+def test_big_amounts_are_shortened_where_space_is_tight(client):
+    for title, amount, cat in [("Laptop", 123456789, "Shopping"), ("Taxi", 4500000, "Transport")]:
+        client.post("/api/expenses", json={"title": title, "amount": amount, "category": cat, "kind": "expense",
+                                           "date": DAY, "time": "", "note": ""})
+    client.post("/api/expenses", json={"title": "Pay", "amount": 88888888, "category": "Salary", "kind": "income",
+                                       "date": DAY, "time": "", "note": ""})
+    html = render(client, "expense")["html"]
+    assert re.search(r'class="amt" title="\$127,956,789"[^>]*>\$1.28億</div>', html)   # big total, shortened
+    assert "1.28億</b><small" in html                                               # donut center
+    assert "Shopping<b>$&nbsp;1.23億</b>" in html                                   # legend
+    assert "收入 $8889萬 · 結餘 -$3907萬" in html                                     # negative balance reads -$
+    assert ">+&nbsp;88,888,888</span>" in html and ">$&nbsp;123,456,789</span>" in html  # list keeps full numbers
+    home = render(client, "home")["html"]
+    assert ">$1.28億</b>" in home
+    client.put("/api/settings", json={"language": "en"})
+    assert "$128M" in render(client, "expense")["html"]

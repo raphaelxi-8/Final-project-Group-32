@@ -103,6 +103,7 @@ def test_expenses_sorted_newest_first(client):
     ({"kind": "gift"}, "Type must be expense or income"),
     ({"date": "2026-02-30"}, "Please enter a valid date"),
     ({"note": "x" * 201}, "Note is too long (max 200 characters)"),
+    ({"amount": 1_000_000_000}, "Amount is too large (max 999,999,999)"),
 ])
 def test_expense_validation(client, bad, message):
     r = client.post("/api/expenses", json=expense(**bad))

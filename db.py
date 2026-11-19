@@ -17,6 +17,7 @@ DB_PATH = os.environ.get("TRACKLY_DB", os.path.join(BASE_DIR, "trackly.db"))
 PHOTO_DIR = os.environ.get("TRACKLY_PHOTOS", os.path.join(BASE_DIR, "photos"))
 
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
+MAX_AMOUNT = 999_999_999          # 單筆金額上限(NT$),太大的數字多半是打錯
 PHOTO_TYPES = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
@@ -168,6 +169,8 @@ def _expense_fields(d):
         raise ValueError("Amount must be a number")
     if not math.isfinite(amount) or amount <= 0:
         raise ValueError("Amount must be greater than 0")
+    if amount > MAX_AMOUNT:
+        raise ValueError("Amount is too large (max 999,999,999)")
     return (
         _text(d.get("title"), "Title", 60),
         amount,

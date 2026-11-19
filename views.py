@@ -62,6 +62,40 @@ def money(n):
     return f"{n:,.0f}" if n == int(n) else f"{n:,.2f}".rstrip("0").rstrip(".")
 
 
+def dollars(n):
+    """-$1,234 而不是 $-1,234"""
+    return ("-" if float(n) < 0 else "") + "$" + money(abs(float(n)))
+
+
+def short(n, lang="zh"):
+    """窄的地方用的簡短金額:中文 1.28億 / 12.3萬,英文 128.1M / 12.3K(9,999 以下照常顯示)"""
+    n = float(n)
+    a, sign = abs(n), "-" if n < 0 else ""
+    # (從多少開始用, 除以多少, 單位)
+    # 快要進位時直接用下一個單位(999,999,999 → 1B,而不是 1000M)
+    units = ([(9999.5e4, 1e8, "億"), (1e4, 1e4, "萬")] if lang == "zh"
+             else [(999.5e6, 1e9, "B"), (999.5e3, 1e6, "M"), (1e4, 1e3, "K")])
+    for start, size, unit in units:
+        if a >= start:
+            x = a / size
+            text = f"{x:.0f}" if x >= 100 else f"{x:.2f}".rstrip("0").rstrip(".") if x < 10 else f"{x:.1f}".rstrip("0").rstrip(".")
+            return f"{sign}{text}{unit}"
+    return sign + money(a)
+
+
+def smart(n, lang="zh", limit=9):
+    """數字不長就完整顯示,太長(超過 limit 個字)才用簡短寫法"""
+    full = money(abs(float(n)))
+    return (("-" if float(n) < 0 else "") + full) if len(full) <= limit else short(n, lang)
+
+
+def fit(text, base, box):
+    """讓一串數字塞得進 box 寬度(px)的字體大小;最大 base,最小 10px"""
+    # 數字約 0.62 個字寬,逗號 / 小數點較窄,中文字(萬、億)是一整個字寬
+    width = sum(0.3 if ch in ",. " else 1.0 if ord(ch) > 0x2E80 else 0.62 for ch in str(text)) or 1
+    return max(10, min(base, int(box / width)))
+
+
 def parse(iso):
     return datetime.strptime(iso, "%Y-%m-%d").date()
 
@@ -300,10 +334,12 @@ def home(c, p):
         f'<div class="r">{c.exp_icon_html(x["key"], 18)}'
         f'<i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
         f'<span class="n">{esc(c.cat(x["key"]))}</span><b>$</b>'
-        f'<b style="min-width:34px;text-align:right">{money(x["value"])}</b></div>' for x in parts)
+        f'<b style="min-width:34px;text-align:right">{short(x["value"], t.lang)}</b></div>' for x in parts)
     badge = t("today") if period == "day" else t(period)
     total_label = t("todays_total") if period == "day" else t("period_total", t(period))
-    center = (f'<b style="font:700 11px var(--font)">{money(s["expense"])}</b>'
+    mini_total = "$" + short(s["expense"], t.lang)
+    center_num = short(s["expense"], t.lang)
+    center = (f'<b style="font:700 {fit(center_num, 11, 34)}px var(--font)">{center_num}</b>'
               f'<small style="font-size:8px;color:var(--muted)">{esc(t("total"))}</small>')
 
     return f"""<div class="screen tight">
@@ -323,7 +359,7 @@ def home(c, p):
           <div class="mini-head"><img class="ico" src="{IMG}icon-expense.svg" alt=""><span class="hand">Expense</span>
             <button class="badge" data-act="homePeriod">{esc(badge)}⌄</button></div>
           <div class="note" style="font:400 11px var(--font);margin-top:4px">{esc(total_label)}</div>
-          <div class="mini-total"><b style="font:700 27px var(--font)">${money(s["expense"])}</b>{donut(59, 10, parts, center)}</div>
+          <div class="mini-total"><b class="num" title="{dollars(s["expense"])}" style="font:700 {fit(mini_total, 27, 78)}px var(--font)">{mini_total}</b>{donut(59, 10, parts, center)}</div>
           <div class="mini-legend">{legend}</div>
         </div>
       </div></div>"""
@@ -514,9 +550,10 @@ def budget_card(c):
     spent = c.ex_summary["month"]["expense"]
     left = budget - spent
     pct = min(100, spent / budget * 100)
-    status = t("budget_left", money(left)) if left >= 0 else t("budget_over", money(-left))
+    lang = t.lang
+    status = t("budget_left", smart(left, lang)) if left >= 0 else t("budget_over", smart(-left, lang))
     return (f'<button class="budget-card {"over" if left < 0 else ""}" data-act="go" data-arg="budget">'
-            f'<span style="flex:1;min-width:0"><b>{esc(t("budget_status", money(spent), money(budget)))}</b>'
+            f'<span style="flex:1;min-width:0"><b>{esc(t("budget_status", smart(spent, lang), smart(budget, lang)))}</b>'
             f'<small>{esc(status)}</small><span class="bar"><i style="width:{pct:.0f}%"></i></span></span>'
             f'<span class="chev">›</span></button>')
 
@@ -557,7 +594,7 @@ def expense_screen(c, p):
     shown_parts = [x for x in parts if x["key"] in EXP_CATS or x["value"]]
     legend = "".join(
         f'<div class="r"><i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
-        f'{esc(c.cat(x["key"]))}<b>$&nbsp;&nbsp;{money(x["value"])}</b></div>' for x in shown_parts[:6])
+        f'{esc(c.cat(x["key"]))}<b>$&nbsp;{short(x["value"], t.lang)}</b></div>' for x in shown_parts[:6])
     chip_icons = [("all", f'<img class="ico" src="{IMG}icon-all.svg" alt="">'),
                   ("Food", f'<img src="{IMG}glyph-food.png" alt="">'),
                   ("Transport", f'<img src="{IMG}glyph-transport.png" alt="">'),
@@ -582,15 +619,18 @@ def expense_screen(c, p):
           <span class="row-text"><span class="t">{esc(c.cat(e["category"]))}</span>
           <span class="s">{esc(e["title"])}{note}{when}</span></span>
           <span class="tm">{esc(e["time"])}</span>
-          <span class="amt {e["kind"]}">{sign}&nbsp;{money(e["amount"])}</span></button>
+          <span class="amt {e["kind"]}" style="font-size:{fit(sign + money(e["amount"]), 20, 104)}px">{sign}&nbsp;{money(e["amount"])}</span></button>
         <button class="trash" data-act="deleteExpenseRow" data-arg="{e["id"]}" aria-label="{esc(t("delete"))}">{TRASH_ICON}</button>
       </div>""")
     listing = "".join(rows) or f'<p class="empty-msg">{esc(t("no_expenses"))}</p>'
     label, rng = period_heading(c)
     income = (f'<div class="note" style="margin-top:6px">'
-              f'{esc(t("income_balance", money(s["income"]), money(s["total"])))}</div>' if s["income"] else "")
-    center = (f'<b style="font:700 19px var(--font)">{money(s["expense"])}</b>'
+              f'{esc(t("income_balance", "$" + smart(s["income"], t.lang), ("-$" if s["total"] < 0 else "$") + smart(abs(s["total"]), t.lang)))}</div>'
+              if s["income"] else "")
+    center_num = short(s["expense"], t.lang)
+    center = (f'<b style="font:700 {fit(center_num, 18, 50)}px var(--font)">{center_num}</b>'
               f'<small style="font-size:10px;color:var(--muted)">{esc(t("total"))}</small>')
+    big = "$" + smart(s["expense"], t.lang, limit=7)
     flip = "transform:scaleY(-1)" if c.ex_asc else ""
 
     return f"""<div class="screen tight"><section class="exp-wrap">
@@ -598,9 +638,9 @@ def expense_screen(c, p):
         <button class="icon-btn" data-act="openCalendar" data-arg="expense" aria-label="{esc(t("calendar_btn"))}"><img class="ico" src="{IMG}icon-expense-calendar.svg" alt=""></button></div>
       <button class="total-card" data-act="openStats">
         <div style="flex:1;min-width:0"><div class="hand">{esc(t("total_expense"))}</div>
-          <div class="amt">${money(s["expense"])}</div>{trend(c, s)}{income}</div>
-        {donut(96, 16, shown_parts, center)}
-        <div class="legend-sm" style="width:76px">{legend}</div>
+          <div class="amt" title="{dollars(s["expense"])}" style="font-size:{fit(big, 42, 100)}px">{big}</div>{trend(c, s)}{income}</div>
+        {donut(84, 14, shown_parts, center)}
+        <div class="legend-sm" style="width:88px">{legend}</div>
       </button>
       {budget_card(c)}
       <div class="chips-scroll">{chips}</div>
@@ -629,7 +669,7 @@ def stats(c, p):
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">{chips}</div>
       <div class="stats-card">
         <div class="head">{esc(label)} · {esc(t("total_expense"))}</div>
-        <div class="big">{money(s["expense"])}</div><div class="cur">{esc(t("ntd"))}</div>
+        <div class="big" style="font-size:{fit(money(s["expense"]), 34, 290)}px">{money(s["expense"])}</div><div class="cur">{esc(t("ntd"))}</div>
         <div style="display:flex;justify-content:center;margin:18px 0 22px">{donut(144, 24, parts)}</div>
         <b style="font:700 16px var(--font-tc)">{esc(t("by_category"))}</b>
         <div class="stats-list" style="margin-top:10px">{rows}</div>
@@ -829,7 +869,7 @@ def settings_screen(c, p):
     font_label = t("font_" + s["font_size"])
     lang_label = "繁體中文" if s["language"] == "zh" else "English"
     notif_label = s["notify_time"] if s["notifications"] else t("off")
-    budget_label = f'${money(s["monthly_budget"])}' if s["monthly_budget"] else t("not_set")
+    budget_label = "$" + smart(s["monthly_budget"], t.lang) if s["monthly_budget"] else t("not_set")
     return f"""<div class="screen">
       <h1 class="page-title">{esc(t("settings"))}</h1><p class="subtitle">{esc(t("settings_sub"))}</p>
       <button class="profile-card" data-act="go" data-arg="profile"><img class="avatar" src="{avatar_src(s["avatar"], s["avatar_photo"])}" alt="">

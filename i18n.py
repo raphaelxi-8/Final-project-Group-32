@@ -58,7 +58,7 @@ ZH = {
     "total_expense": "Total Expense",
     "than_prev": {"day": "than yesterday", "week": "than last week",
                   "month": "than last month", "year": "than last year"},
-    "income_balance": lambda i, b: f"收入 ${i} · 結餘 ${b}",
+    "income_balance": lambda i, b: f"收入 {i} · 結餘 {b}",
     "add_expense": "Add expense",
     "edit_expense": "Edit expense",
     "expense_form_note": "金額以新台幣計算",
@@ -299,7 +299,7 @@ EN.update({
     "done": "Done",
     "edit": "Edit",
     "back": "Back",
-    "income_balance": lambda i, b: f"Income ${i} · Balance ${b}",
+    "income_balance": lambda i, b: f"Income {i} · Balance {b}",
     "expense_form_note": "Amounts are in NT$",
     "expense_name": "Expense name *",
     "expense_name_ph": "e.g. Afternoon tea",
@@ -487,6 +487,7 @@ ERRORS_ZH = {
     "Too many categories (max 8)": "類別太多了（最多 8 個）。",
     "Unknown font size": "不支援這個字體大小。",
     "Please choose a photo": "請選一張照片。",
+    "Amount is too large (max 999,999,999)": "金額太大了（最多 999,999,999）。",
 }
 FIELDS_ZH = {"Title": "標題", "Task name": "任務名稱", "Category": "類別", "Note": "備註",
              "Your thoughts": "日記內容", "Nickname": "暱稱", "Tag": "標籤", "Cover emoji": "封面表情"}

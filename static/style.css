@@ -573,8 +573,9 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 .theme-row .val { margin-left: auto; }
 
 /* ---- home extras ---- */
-.mini-head .hand { white-space: nowrap; overflow: hidden; font-size: 21px; }
-.mini-head .badge { white-space: nowrap; flex: none; padding: 4px 5px; }
+.mini-head { gap: 3px; }
+.mini-head .hand { white-space: nowrap; overflow: hidden; font-size: 20px; min-width: 0; }
+.mini-head .badge { white-space: nowrap; flex: none; padding: 3px 5px; font-size: 9px; }
 .photo-card { cursor: pointer; }
 .photo-chip {
   position: absolute; top: 10px; right: 10px; background: rgba(255,255,255,.88); color: #39305f;
@@ -606,3 +607,21 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 .upload-tile img { width: 100%; height: 100%; object-fit: cover; }
 .upload-tile .upload-hint { text-align: center; color: var(--muted); font: 500 12px/1.5 var(--font-tc); padding: 6px; }
 .upload-tile input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+/* ---- long numbers never push other things out of place ---- */
+.num, .total-card .amt, .mini-total b, .stats-card .big { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.total-card > div:first-child { overflow: hidden; }
+.mini-total { gap: 4px; }
+.mini-total > b { min-width: 0; flex: 1; }
+.mini-legend .r b { white-space: nowrap; }
+.legend-sm .r { white-space: nowrap; }
+.legend-sm .r b { overflow: hidden; text-overflow: ellipsis; }
+.exp-row .row-text { min-width: 56px; }
+.exp-row .tm, .exp-row .amt { flex: none; white-space: nowrap; }
+.exp-row .amt { min-width: 0; }
+.budget-card b, .budget-card small { overflow-wrap: anywhere; }
+.home-grid > * { min-width: 0; }
+.trend { max-width: 100%; white-space: normal; padding: 6px 10px; }
+.trend small { white-space: normal; line-height: 1.2; }
+.legend-sm .r { gap: 4px; }
+.legend-sm .r b { flex: none; max-width: 46px; }
