@@ -1159,7 +1159,7 @@ def shell():
     tabs = "".join(
         f'<button data-tab="{tab}"><span class="glyph">{glyph}</span>{label}</button>'
         for tab, glyph, label in [("tasks", "☑", "Check List"), ("expense", "$", "Expense"), ("home", "⌂", "Home"),
-                                  ("journal", "▤", "Journal"), ("settings", "⚙", "Set")])
+                                  ("journal", "▤", "Journal"), ("settings", "⚙", "Settings")])
     fonts = ("https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Noto+Sans+TC:wght@400;500;700"
              "&family=Nunito:wght@400;600;700;800&display=swap")
     return f"""<!doctype html>
