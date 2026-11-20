@@ -61,7 +61,7 @@
  ┌──────────────────┐  「給我 Expense    ┌──────────────────────────────┐
  │ static/app.js    │ ──  畫面」 ──▶    │ app.py    收到請求            │
  │ (點擊、輸入)      │                   │   ↓                          │
- │                  │                   │ views.py  用 Python 產生畫面  │
+ │                  │                   │ views/    用 Python 產生畫面  │
  │ static/style.css │ ◀── 畫好的 HTML ── │   ↓ 需要資料                  │
  │ (顏色、版面)      │                   │ db.py     讀寫 trackly.db     │
  └──────────────────┘                   └──────────────────────────────┘
@@ -71,13 +71,14 @@
 |---|---|
 | `app.py` | **櫃台**:接收每個請求(存一筆支出、顯示某個畫面),交給對的人處理 |
 | `db.py` | **檔案櫃**:所有資料的讀寫與檢查(例如「金額要大於 0」) |
-| `views.py` | **畫家**:每個畫面一個 Python 函式(`home`、`tasks_screen`、`expense_screen`…),回傳該畫面的 HTML |
+| `views/` | **畫家**:每個分頁一個檔案(`home.py`、`checklist.py`、`expense.py`…),每個畫面一個 Python 函式,回傳該畫面的 HTML;共用的小工具在 `views/ui.py` |
+| `categories.py` | **類別規則**:任務 / 支出 / 收入類別,不認得的類別一律算 Others |
 | `i18n.py` | **字典**:所有介面文字,中文 `ZH`、英文 `EN`,還有錯誤訊息的中文版 |
 | `static/style.css` | **外觀**:設計稿的顏色、大小、間距(最上面的 `--accent` 就是主色紫色) |
 | `static/app.js` | **手機端小幫手**:記得目前在哪個畫面、把點擊送給 Python、處理選照片 |
 | `static/api.js` | 呼叫後端 API 的函式清單 |
 | `static/img/` | 從 Figma 匯出的圖片(熊貓、圖示、照片) |
-| `tests/` | **自動測試**(159 個),確認功能都正常 |
+| `tests/` | **自動測試**(204 個),確認功能都正常 |
 | `API.md` | 後端 API 的詳細說明 |
 
 ## 想改東西時
@@ -85,7 +86,7 @@
 | 想改… | 去改… | 改完要… |
 |---|---|---|
 | 某段文字 / 翻譯 | `i18n.py` | 重開 `python app.py`,重新整理 |
-| 某個畫面顯示的內容 | `views.py` 裡那個畫面的函式 | 重開 `python app.py`,重新整理 |
+| 某個畫面顯示的內容 | `views/` 裡那個分頁檔案中的畫面函式 | 重開 `python app.py`,重新整理 |
 | 顏色、大小、間距 | `static/style.css` | 直接重新整理 |
 | 資料規則(例如名字長度上限) | `db.py` | 重開 `python app.py` |
 
@@ -148,13 +149,13 @@ School/public Wi-Fi often blocks this; use the phone's hotspot instead.
 ### How it fits together
 
 The phone shows screens and sends taps (`static/app.js`). The computer receives each request (`app.py`),
-builds the screen in Python (`views.py`, text from `i18n.py`) and reads/writes data (`db.py` → `trackly.db`).
+builds the screen in Python (`views/`, one file per tab; text from `i18n.py`) and reads/writes data (`db.py` → `trackly.db`).
 `static/style.css` and `static/img/` hold the design's colors, fonts and images.
 
 | To change… | Edit… | Then… |
 |---|---|---|
 | Text or translations | `i18n.py` | restart `python app.py`, refresh |
-| What a screen shows | its function in `views.py` | restart, refresh |
+| What a screen shows | its function in `views/<tab>.py` | restart, refresh |
 | Colors, sizes, spacing | `static/style.css` | just refresh |
 | Data rules | `db.py` | restart |
 
