@@ -86,18 +86,15 @@ html, body { height: 100%; overflow: hidden; }
   overflow: hidden; transform: translateZ(0);   /* makes fixed children stay inside the frame */
   background: var(--bg);
 }
-#scroller { height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+/* overscroll none: a screen that fits doesn't stretch / bounce when you drag it */
+#scroller { height: 100%; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 #scroller::-webkit-scrollbar { display: none; }
-.brand-header {
-  height: calc(60px + env(safe-area-inset-top));
-  padding-top: env(safe-area-inset-top);
-  position: sticky; top: 0; z-index: 5;
-  background: var(--bg);
-}
+/* the banner sits right at the top edge (the app is fullscreen; it's decoration, fine beside a camera cutout) */
+.brand-header { height: 60px; position: sticky; top: 0; z-index: 5; background: var(--bg); }
 .brand-header img { width: 100%; height: 60px; object-fit: cover; }
 :root[data-theme="dark"] .brand-header img { opacity: .85; }
 #view {
-  padding: 8px 0 calc(var(--nav-h) + 24px + env(safe-area-inset-bottom));
+  padding: 8px 0 calc(var(--nav-h) + 12px + env(safe-area-inset-bottom));
 }
 .screen { padding: 0 24px; }
 .screen.tight { padding: 0 18px; }

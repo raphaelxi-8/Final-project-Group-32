@@ -14,6 +14,7 @@ from android.view import KeyEvent, View, ViewGroup, WindowManager
 from android.webkit import ValueCallback, WebChromeClient, WebView
 from androidx.core.view import OnApplyWindowInsetsListener, ViewCompat
 from java import Override, cast, dynamic_proxy, jboolean, static_proxy
+from java.lang import Runnable
 
 
 class PhotoPicker(static_proxy(WebChromeClient)):
@@ -86,25 +87,37 @@ def fill_screen(app, activity):
         attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         window.setAttributes(attrs)
     app.no_margins = NoMargins()                 # 留一個參照,避免被回收
+    # 畫面容器(android:id/content)被 Briefcase 往下推了一個狀態列高;它旁邊那條純 View 是狀態列底色
     content = activity.findViewById(R.id.content)
-    for i in range(content.getChildCount()):
-        child = content.getChildAt(i)
+    parent = cast(ViewGroup, content.getParent())
+    for i in range(parent.getChildCount()):
+        child = parent.getChildAt(i)
         if child.getClass().getName() == "android.view.View":
-            child.setVisibility(View.GONE)       # Briefcase 畫狀態列底色的那條
-        else:
-            ViewCompat.setOnApplyWindowInsetsListener(child, app.no_margins)
-            ViewCompat.requestApplyInsets(child)
+            child.setVisibility(View.GONE)
+    ViewCompat.setOnApplyWindowInsetsListener(content, app.no_margins)
+    ViewCompat.requestApplyInsets(content)
+
+
+class Later(dynamic_proxy(Runnable)):
+    def __init__(self, fn):
+        super().__init__()
+        self.fn = fn
+
+    def run(self):
+        try:
+            self.fn()
+        except Exception as e:
+            print(f"Trackly: can't fill the cutout area: {e}")
 
 
 def fullscreen(app, activity):
     """藏起上面的狀態列與下面的導覽列,App 填滿整個螢幕(從邊緣滑一下會暫時出現)"""
     try:
-        fill_screen(app, activity)
-    except Exception as e:                       # 拿不掉白邊也要繼續藏狀態列
-        print(f"Trackly: can't fill the cutout area: {e}")
-    try:
         window = activity.getWindow()
         decor = window.getDecorView()
+        # Toga 放好畫面之後 Briefcase 會再加一次留邊與狀態列底色,所以等這一輪排版做完再拿掉
+        app.fill_later = Later(lambda: fill_screen(app, activity))
+        decor.post(app.fill_later)
         if Build.VERSION.SDK_INT >= 30:          # Android 11 以上的新寫法
             from android.view import WindowInsets, WindowInsetsController
             window.setDecorFitsSystemWindows(False)
