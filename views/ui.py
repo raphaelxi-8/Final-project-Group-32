@@ -93,11 +93,11 @@ class Form:
         return self.after_save(c, item_id, saved)
 
     def remove(self, item_id, where):
-        """刪除:從表單刪就回到分頁;從列表那一列刪就留在原畫面"""
+        """刪除:從那筆紀錄自己的頁面(表單、日記內容)刪就回到分頁;從列表那一列刪就留在原畫面"""
         self.delete(item_id)
-        return next_step(self.tab if where == "form" else None, "deleted")
+        return next_step(self.tab if where == "page" else None, "deleted")
 
-    def payload(self, c, draft):
+    def payload(self, c, draft) -> dict:
         """要存進資料庫的欄位(草稿裡其他只給畫面用的東西不存)"""
         return {k: draft.get(k) for k in self.fields}
 

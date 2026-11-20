@@ -3,7 +3,11 @@
 The reply tells app.js what to do next: {"root": tab to go back to (or None = stay),
 "ui": changes to its ui state, "toast": [string key, args]}.
 """
+import os
+
 import pytest
+
+from test_api import PNG_URL
 
 DAY = "2026-11-18"
 UI = {"day": DAY}
@@ -58,9 +62,9 @@ def test_invalid_expense_is_rejected_with_the_db_message(client):
     assert expenses(client) == []
 
 
-def test_delete_expense_from_form_goes_back_to_expense_tab(client):
+def test_delete_expense_from_its_page_goes_back_to_expense_tab(client):
     submit(client, "expense", LUNCH)
-    r = delete(client, "expense", expenses(client)[0]["id"], "form")
+    r = delete(client, "expense", expenses(client)[0]["id"], "page")
     assert r.get_json() == {"root": "expense", "ui": {}, "toast": ["deleted", {}]}
     assert expenses(client) == []
 
@@ -112,7 +116,7 @@ def test_invalid_task_is_rejected_with_the_db_message(client):
     assert tasks(client) == []
 
 
-@pytest.mark.parametrize("where, root", [("form", "tasks"), ("row", None)])
+@pytest.mark.parametrize("where, root", [("page", "tasks"), ("row", None)])
 def test_delete_task(client, where, root):
     submit(client, "task", STUDY)
     r = delete(client, "task", tasks(client)[0]["id"], where)
@@ -121,9 +125,79 @@ def test_delete_task(client, where, root):
 
 
 def test_missing_task_is_404(client):
-    for r in (submit(client, "task", STUDY, 999), delete(client, "task", 999, "form")):
+    for r in (submit(client, "task", STUDY, 999), delete(client, "task", 999, "page")):
         assert r.status_code == 404
         assert r.get_json() == {"error": "That item no longer exists"}
+
+
+# ---------- journal ----------
+# the draft the journal form keeps (photoUrl / preview / removePhoto are only for the screen)
+DIARY = {"date": "2026-11-17", "mood": "calm", "title": "Quiet day", "body": "Read a book.",
+         "tags": ["Study"], "photo": "📚", "photoUrl": "", "preview": "blob:x", "removePhoto": False}
+
+
+def journals(client):
+    return client.get(f"/api/data?day={DAY}").get_json()["journals"]
+
+
+def test_add_journal_shows_its_day_on_the_journal_tab(client):
+    r = submit(client, "journal", DIARY)
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json() == {"root": "journal", "ui": {"jr": {"day": "2026-11-17"}},
+                            "toast": ["journal_saved_toast", {}]}
+    [saved] = journals(client)
+    assert (saved["title"], saved["mood"], saved["tags"], saved["photo"], saved["photo_url"]) == \
+        ("Quiet day", "calm", ["Study"], "📚", "")
+
+
+def test_journal_photo_is_added_kept_and_removed(client, photo_dir):
+    submit(client, "journal", {**DIARY, "photo_data": PNG_URL})
+    [saved] = journals(client)
+    assert saved["photo_url"] and len(os.listdir(photo_dir)) == 1
+
+    # editing without touching the photo keeps it
+    submit(client, "journal", {**DIARY, "title": "Still quiet", "photoUrl": saved["photo_url"]}, saved["id"])
+    assert journals(client)[0]["photo_url"] == saved["photo_url"]
+
+    # "remove photo" on the form removes it (and the file)
+    submit(client, "journal", {**DIARY, "photoUrl": saved["photo_url"], "removePhoto": True}, saved["id"])
+    assert journals(client)[0]["photo_url"] == "" and os.listdir(photo_dir) == []
+
+
+def test_new_photo_wins_over_remove_photo(client, photo_dir):
+    submit(client, "journal", {**DIARY, "photo_data": PNG_URL})
+    item_id = journals(client)[0]["id"]
+    submit(client, "journal", {**DIARY, "removePhoto": True, "photo_data": PNG_URL}, item_id)
+    assert journals(client)[0]["photo_url"] and len(os.listdir(photo_dir)) == 1
+
+
+def test_invalid_journal_is_rejected_with_the_db_message(client):
+    r = submit(client, "journal", {**DIARY, "mood": ""})
+    assert r.status_code == 400
+    assert r.get_json() == {"error": "Please choose a mood"}
+
+
+def test_delete_journal_from_its_page_goes_back_to_journal_tab(client, photo_dir):
+    submit(client, "journal", {**DIARY, "photo_data": PNG_URL})
+    r = delete(client, "journal", journals(client)[0]["id"], "page")
+    assert r.get_json() == {"root": "journal", "ui": {}, "toast": ["deleted", {}]}
+    assert journals(client) == [] and os.listdir(photo_dir) == []
+
+
+@pytest.mark.parametrize("ui, day", [({"day": DAY, "from": "journal", "jr": {"day": "2026-11-10"}}, "2026-11-10"),
+                                     ({"day": DAY, "from": "home", "jr": {"day": "2026-11-10"}}, DAY)])
+def test_new_journal_draft_date_depends_on_where_it_was_opened(client, ui, day):
+    r = client.post("/ui/draft", json={"kind": "journal", "id": None, "ui": ui})
+    assert r.get_json()["date"] == day
+
+
+def test_edit_journal_draft_loads_the_saved_entry(client, photo_dir):
+    submit(client, "journal", {**DIARY, "photo_data": PNG_URL})
+    saved = journals(client)[0]
+    draft = client.post("/ui/draft", json={"kind": "journal", "id": saved["id"], "ui": UI}).get_json()
+    assert draft == {"date": "2026-11-17", "mood": "calm", "title": "Quiet day", "body": "Read a book.",
+                     "tags": ["Study"], "photo": "📚", "photoUrl": saved["photo_url"], "preview": "",
+                     "removePhoto": False}
 
 
 # ---------- bad requests ----------
@@ -138,7 +212,7 @@ def test_bad_submit_is_rejected(client, payload, error):
 
 
 @pytest.mark.parametrize("payload, error", [
-    ({"kind": "expense", "id": 1, "where": "elsewhere"}, "Invalid request"),
+    ({"kind": "expense", "id": 1, "where": "form"}, "Invalid request"),
     ({"kind": "expense", "id": None, "where": "row"}, "Invalid id"),
 ])
 def test_bad_delete_is_rejected(client, payload, error):

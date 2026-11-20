@@ -95,7 +95,7 @@
   // ---------- navigation ----------
   function go(name, params = {}) { state.stack.push({ name, params }); return render(); }
   function setRoot(name) { state.stack = [{ name, params: {} }]; clearForm(); }
-  function clearForm() { state.draft = null; state.file = null; state.dirty = false; }
+  function clearForm() { forgetPreview(); state.draft = null; state.file = null; state.dirty = false; }
   function guard(proceed, force) {
     if (!force && state.isForm && state.dirty && state.tut === null) {
       return modal("leave", () => { state.dirty = false; proceed(); });
@@ -136,8 +136,9 @@
     await render();
     toast(...r.toast);
   }
-  const submit = async (kind) =>
-    follow(await save(() => post("/ui/submit", { kind, id: top().params.id ?? null, draft: state.draft, ui })));
+  // extra: things only the browser can add to the draft (a newly picked photo, read as photo_data)
+  const submit = async (kind, extra = {}) =>
+    follow(await save(() => post("/ui/submit", { kind, id: top().params.id ?? null, draft: { ...state.draft, ...extra }, ui })));
   const DELETE_MODAL = { expense: "deleteExpense", task: "deleteTask", journal: "deleteJournal" };
   const remove = (kind, id, where) => modal(DELETE_MODAL[kind], () =>
     save(() => post("/ui/delete", { kind, id: +id, where })).then(follow).catch(() => {}));
@@ -187,7 +188,7 @@
     newTask: () => openForm("task", "taskForm"),
     editTask: (id) => openForm("task", "taskForm", id),
     saveTask: () => submit("task"),
-    deleteTask: () => remove("task", top().params.id, "form"),
+    deleteTask: () => remove("task", top().params.id, "page"),
     deleteTaskRow: (id) => remove("task", id, "row"),
     pick: (kind) => go("pick", { kind }),
     pickValue: (v) => { state.draft.category = v; state.dirty = true; state.stack.pop(); render(); },
@@ -201,7 +202,7 @@
     editExpense: (id) => openForm("expense", "expenseForm", id),
     exKind: (k) => { state.draft.kind = k; state.dirty = true; render(); },
     saveExpense: () => submit("expense"),
-    deleteExpense: () => remove("expense", top().params.id, "form"),
+    deleteExpense: () => remove("expense", top().params.id, "page"),
     deleteExpenseRow: (id) => remove("expense", id, "row"),
     saveBudget: async () => {
       await save(() => API.setSettings({ monthly_budget: $("#budget-input").value || 0 }));
@@ -240,23 +241,13 @@
     },
     removePhoto: () => {
       const d = state.draft;
-      if (d.preview) URL.revokeObjectURL(d.preview);
+      forgetPreview();
       d.preview = ""; d.removePhoto = !!d.photoUrl; state.file = null; state.dirty = true;
       state.stack.pop(); render();
     },
-    saveJournal: async () => {
-      const d = state.draft, id = top().params.id;
-      const payload = { date: d.date, mood: d.mood, title: d.title, body: d.body, tags: d.tags, photo: d.photo || "" };
-      if (state.file) payload.photo_data = await API.fileToDataURL(state.file);
-      else if (d.removePhoto) payload.remove_photo = true;
-      await save(() => (id ? API.updateJournal(id, payload) : API.addJournal(payload)));
-      if (d.preview) URL.revokeObjectURL(d.preview);
-      ui.jr.day = d.date;
-      setRoot("journal"); await render(); toast("journal_saved_toast");
-    },
-    deleteJournal: (id) => modal("deleteJournal", async () => {
-      await API.deleteJournal(+id); tabTo("journal", true); toast("deleted");
-    }),
+    saveJournal: async () =>
+      submit("journal", state.file ? { photo_data: await API.fileToDataURL(state.file) } : {}),
+    deleteJournal: (id) => remove("journal", id, "page"),
 
     // settings
     openLanguage: () => go("language"),
@@ -276,14 +267,13 @@
     saveProfile: async () => {
       const body = await profilePayload();
       await save(() => API.setSettings(body));
-      forgetPreview(); clearForm(); state.stack.pop(); await render(); toast("saved");
+      clearForm(); state.stack.pop(); await render(); toast("saved");
     },
     deleteAll: () => modal("deleteAll", async () => { await API.resetAll(); clearForm(); toast("deleted"); askName(); }),
     setupAvatar: (a) => { state.draft.avatar = a; render(); },
     saveName: async () => {
       const body = await profilePayload();
       const saved = await save(() => API.setSettings(body));
-      forgetPreview();
       setRoot(saved.tutorial_done ? "home" : "welcome");
       render();
     },
@@ -353,7 +343,7 @@
       if (!file) return;
       if (file.size > MAX_PHOTO) return toast("photo_too_large");
       const d = state.draft;
-      if (d.preview) URL.revokeObjectURL(d.preview);
+      forgetPreview();
       d.preview = URL.createObjectURL(file); d.removePhoto = false; state.file = file; state.dirty = true;
       render();
     }

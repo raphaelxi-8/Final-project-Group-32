@@ -261,10 +261,13 @@ returns the starting values of a form (empty for new items, saved values when ed
 ## Saving forms — `POST /ui/submit` and `POST /ui/delete`
 
 The screens save through a **form module** (see `GLOSSARY.md`), which decides what is stored and what the app
-does next. So far `"expense"` and `"task"` use it; journals still save through `/api/*`.
+does next. The kinds are `"expense"`, `"task"` and `"journal"`.
 
-`POST /ui/submit` with `{ "kind": "expense" | "task", "id": 3 | null, "draft": {...}, "ui": {...} }` saves the
-draft (`id: null` = add) and `POST /ui/delete` with `{ "kind": ..., "id": 3, "where": "form" | "row" }` deletes.
+`POST /ui/submit` with `{ "kind": ..., "id": 3 | null, "draft": {...}, "ui": {...} }` saves the draft
+(`id: null` = add). For a journal, the draft may also carry `photo_data` (a newly picked photo as a data URL);
+otherwise `removePhoto: true` removes the photo, and neither keeps it.
+`POST /ui/delete` with `{ "kind": ..., "id": 3, "where": "page" | "row" }` deletes: `"page"` = from the
+record's own screen (edit form, journal detail), `"row"` = from a list row.
 Both reply with what `app.js` should do next:
 
 ```json
@@ -273,7 +276,7 @@ Both reply with what `app.js` should do next:
 
 | Field | Meaning |
 |---|---|
-| `root` | tab to go back to; `null` = stay on the current screen (deleting from a list row) |
+| `root` | tab to go back to; `null` = stay on the current screen (`"row"` deletes) |
 | `ui` | changes to the `ui` object, per tab, e.g. `{ "cl": { "date": "2026-11-18" } }` |
 | `toast` | `[key, args]`: which `strings` message to show, with its `{placeholders}` filled in |
 

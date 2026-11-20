@@ -2,8 +2,8 @@
 
 import db
 
-from .ui import (IMG, PRESET_TAGS, add_days, esc, fmt_date, fmt_short, month_name, nl, parse, pressed,
-    primary, screen, state_screen, title_row)
+from .ui import (IMG, PRESET_TAGS, Form, add_days, esc, fmt_date, fmt_short, form, month_name, next_step, nl,
+    parse, pressed, primary, screen, state_screen, title_row)
 
 
 # ================================================================= JOURNAL
@@ -81,6 +81,42 @@ def journal_form(c, p):
       <div class="tag-custom"><input class="box" id="tag-input" maxlength="20" placeholder="{esc(t("tag_ph"))}"><button data-act="jAddTag">{esc(t("add"))}</button></div>
       <p class="note" style="margin:8px 0 0">{" · ".join(esc(x) for x in chosen)}</p>
       <div class="form-actions" style="margin-top:20px">{primary(t("save_journal"), "saveJournal")}</div></div>"""
+
+
+@form
+class JournalForm(Form):
+    """日記表單:草稿、照片(新照片 / 移除 / 保留)、存檔、存完回到 Journal 分頁的那一天。
+    草稿裡 photoUrl / preview / removePhoto 是給畫面用的;新選的照片由 app.js 在存檔時放進 photo_data。
+    注意:"photo" 是封面表情(資料庫的歷史命名),不是照片。"""
+    kind, tab, records = "journal", "journal", "journals"
+    fields = ("date", "mood", "title", "body", "tags", "photo")
+
+    def draft(self, c, record):
+        if record:
+            return {"date": record["date"], "mood": record["mood"] if record["mood"] in db.MOODS else "happy",
+                    "title": record["title"], "body": record["body"], "tags": list(record["tags"]),
+                    "photo": record["photo"], "photoUrl": record["photo_url"], "preview": "", "removePhoto": False}
+        # 新日記:從 Journal 分頁開的用那天,其他地方開的用今天
+        day = c.jr_day if c.ui.get("from") == "journal" else c.day
+        return {"date": day, "mood": c.mood or "happy", "title": "", "body": "", "tags": [], "photo": "",
+                "photoUrl": "", "preview": "", "removePhoto": False}
+
+    def payload(self, c, draft):
+        data = super().payload(c, {**draft, "photo": draft.get("photo") or ""})
+        if draft.get("photo_data"):              # 新選的照片(優先)
+            data["photo_data"] = draft["photo_data"]
+        elif draft.get("removePhoto"):           # 按了「移除照片」
+            data["remove_photo"] = True
+        return data                              # 都沒有:保留原本的照片
+
+    def save(self, item_id, payload):
+        return db.update_journal(item_id, payload) if item_id else db.add_journal(payload)
+
+    def delete(self, item_id):
+        db.delete_journal(item_id)
+
+    def after_save(self, c, item_id, saved):
+        return next_step(self.tab, "journal_saved_toast", ui={"jr": {"day": saved["date"]}})
 
 
 @screen("photos", tab="journal")

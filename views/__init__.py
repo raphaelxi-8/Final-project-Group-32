@@ -10,7 +10,7 @@ from i18n import Translator
 
 # 匯入各分頁模組,它們的 @screen 才會註冊
 from . import checklist, expense, home, journal, onboarding, pickers, settings  # noqa: F401
-from .ui import FORMS, Ctx, IMG, SCREENS, esc, find
+from .ui import FORMS, Ctx, IMG, SCREENS, esc
 from .ui import dollars, fit, short, smart  # noqa: F401  (測試直接使用)
 
 
@@ -30,28 +30,18 @@ def submit(kind, item_id, draft, ui=None):
 
 
 def delete(kind, item_id, where):
-    """/ui/delete:刪除;where = "form"(從表單刪)或 "row"(從列表那一列刪)"""
-    if where not in ("form", "row"):
+    """/ui/delete:刪除;where = "page"(從表單 / 日記內容頁刪)或 "row"(從列表那一列刪)"""
+    if where not in ("page", "row"):
         raise ValueError("Invalid request")
     return form_module(kind).remove(item_id, where)
 
 
 def initial_draft(kind, item_id=None, ui=None):
-    """表單一開始的內容:新增時用預設值,編輯時從資料庫讀出來"""
+    """表單一開始的內容:新增時用預設值,編輯時從資料庫讀出來(紀錄的表單由表單模組決定)"""
     c = Ctx(ui, None)
     if kind in FORMS:
         return FORMS[kind].initial(c, item_id)
-    if kind == "journal":                  # 新日記:從 Journal 分頁開的用那天,其他地方開的用今天
-        if item_id:
-            j = find(c.data["journals"], item_id)
-            return {"date": j["date"], "mood": j["mood"] if j["mood"] in db.MOODS else "happy",
-                    "title": j["title"], "body": j["body"], "tags": list(j["tags"]), "photo": j["photo"],
-                    "photoUrl": j["photo_url"], "preview": "", "removePhoto": False}
-        from_journal_tab = (ui or {}).get("from") == "journal"
-        return {"date": c.jr_day if from_journal_tab else c.day, "mood": c.mood or "happy",
-                "title": "", "body": "", "tags": [], "photo": "", "photoUrl": "", "preview": "",
-                "removePhoto": False}
-    if kind == "profile":                  # 個人資料:目前的名字與頭像
+    if kind == "profile":                  # 個人資料:目前的名字與頭像(不是紀錄,沒有表單模組)
         return {"name": c.settings["name"], "avatar": c.settings["avatar"], "preview": ""}
     raise ValueError("Unknown form")
 
