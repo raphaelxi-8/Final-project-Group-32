@@ -1,0 +1,61 @@
+"""共用的選擇畫面:類別清單、月曆(任務 / 支出 / 日記都會用到)。"""
+
+import calendar
+from datetime import date
+
+import categories as cats
+
+from .ui import esc, fmt_date, month_name, pressed, screen, title_row
+
+
+PICKERS = {
+    "taskCategory": ("category", "task_category_title", lambda c: cats.TASK),
+    "expenseCategory": ("category", "expense_category_title", lambda c: c.cats.options(c.draft.get("kind"))),
+}
+
+
+@screen("pick")
+def pick(c, p):
+    """選項清單(設計稿:任務類別 / 支出類別)"""
+    field, title, options = PICKERS.get(p.get("kind"), PICKERS["taskCategory"])
+    current = c.draft.get(field)
+    items = "".join(
+        f'<button class="option" data-act="pickValue" data-arg="{esc(o)}" aria-pressed="{pressed(o == current)}">'
+        f'{esc(c.cat(o))}</button>' for o in options(c))
+    return (f'<div class="screen">{title_row(c.t(title), c.t.lang == "zh")}'
+            f'<p class="note" style="margin-top:28px">{esc(c.t("pick_one"))}</p>'
+            f'<div class="options">{items}</div></div>')
+
+
+@screen("calendar")
+def calendar_screen(c, p):
+    """月曆(設計稿:Calendar / Expense calendar),有紀錄的日子下方有小圓點"""
+    t = c.t
+    is_exp = p.get("kind") == "expense"
+    ym = c.cal_month
+    year, month = int(ym[:4]), int(ym[5:7])
+    first_weekday = (date(year, month, 1).weekday() + 1) % 7      # 0 = Sunday
+    days_in = calendar.monthrange(year, month)[1]
+    counts = {}
+    for item in c.data["expenses"] if is_exp else c.data["journals"]:
+        if item["date"].startswith(ym):
+            counts[item["date"]] = counts.get(item["date"], 0) + 1
+
+    cells = ["".join(f'<div class="dow">{w}</div>' for w in t("weekdays"))]
+    cells += ["<div></div>"] * first_weekday
+    for d in range(1, days_in + 1):
+        ds = f"{ym}-{d:02d}"
+        cls = " ".join(x for x in ("sel" if ds == c.cal_sel else "", "today" if ds == c.day else "") if x)
+        dot = '<span class="dot"></span>' if ds in counts else ""
+        cells.append(f'<button class="cal-day {cls}" data-act="calPick" data-arg="{ds}">{d}{dot}</button>')
+
+    sel = c.cal_sel
+    n = counts.get(sel, 0) if sel.startswith(ym) else 0
+    info = t("expense_on_day", int(sel[8:]), n) if is_exp else t("journal_on_day", int(sel[8:]), n)
+    hint = t("expense_on_day_hint") if is_exp else t("journal_on_day_hint")
+    return f"""<div class="screen">{title_row(t("expense_calendar") if is_exp else t("calendar_title"))}
+      <div class="cal-title"><button data-act="calMonth" data-arg="-1" aria-label="{esc(t("prev_month"))}">‹</button>{month_name(ym)} {year}<button data-act="calMonth" data-arg="1" aria-label="{esc(t("next_month"))}">›</button></div>
+      <p class="note" style="text-align:center;margin:0">{esc(t("expense_cal_sub") if is_exp else t("calendar_sub"))}</p>
+      <div class="cal-grid">{"".join(cells)}</div>
+      <div class="cal-info"><b>{esc(info)}</b><div class="note">{esc(hint)}</div>
+        <button class="btn primary" style="margin-top:12px" data-act="calOpen" data-arg="{"expense" if is_exp else "journal"}">{fmt_date(sel)} →</button></div></div>"""
