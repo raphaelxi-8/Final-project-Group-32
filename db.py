@@ -30,20 +30,7 @@ PHOTO_TYPES = {
 MOODS = ["happy", "calm", "tired", "sad"]
 PERIODS = ("day", "week", "month", "year")
 
-# 設定的預設值;介面可只送要改的欄位
-DEFAULT_SETTINGS = {
-    "notifications": True,
-    "notify_time": "20:00",
-    "name": "",               # 第一次開啟 App 時由使用者自己輸入
-    "avatar": "panda",        # panda / photo / custom(使用者上傳的照片)
-    "avatar_photo": "",       # 上傳的頭像檔名(放在 photos/);由 avatar_data 設定
-    "theme": "light",         # light / dark
-    "language": "zh",         # zh / en
-    "tutorial_done": False,
-    "font_size": "standard",  # small / standard / large
-    "monthly_budget": 0,      # 每月預算(NT$),0 = 未設定
-    "expense_categories": [], # 使用者自己新增的支出類別
-}
+# 設定可以選的值(每個設定的預設值與檢查方式見下面的 SETTINGS)
 AVATARS = ("panda", "photo", "custom")
 THEMES = ("light", "dark")
 LANGUAGES = ("zh", "en")
@@ -506,7 +493,7 @@ def get_settings():
         saved = json.loads(_kv_get("settings", "{}"))
     except ValueError:
         saved = {}
-    return {k: saved.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
+    return {key: saved.get(key, default) for key, (default, _) in SETTINGS.items()}
 
 
 def _budget(value):
@@ -538,6 +525,45 @@ def _categories(value):
     return result
 
 
+def _flag(key):
+    def check(value):
+        if not isinstance(value, bool):
+            raise ValueError(f"{key} must be true or false")
+        return value
+    return check
+
+
+def _one_of(options, message):
+    def check(value):
+        if value not in options:
+            raise ValueError(message)
+        return value
+    return check
+
+
+def _notify_time(value):
+    value = _time(value)
+    if not value:
+        raise ValueError("Please enter a valid time")
+    return value
+
+
+# 每個設定:(預設值, 檢查函式)。介面可只送要改的欄位;檢查函式是 None 的不能直接設定。
+SETTINGS = {
+    "notifications": (True, _flag("notifications")),
+    "notify_time": ("20:00", _notify_time),
+    "name": ("", lambda value: _text(value, "Nickname", 20)),     # 第一次開啟 App 時由使用者自己輸入
+    "avatar": ("panda", _one_of(AVATARS, "Unknown avatar")),     # panda / photo / custom(使用者上傳的照片)
+    "avatar_photo": ("", None),                                  # 上傳的頭像檔名(放在 photos/);只能用 avatar_data 設定
+    "theme": ("light", _one_of(THEMES, "Unknown theme")),
+    "language": ("zh", _one_of(LANGUAGES, "Unknown language")),
+    "tutorial_done": (False, _flag("tutorial_done")),
+    "font_size": ("standard", _one_of(FONT_SIZES, "Unknown font size")),
+    "monthly_budget": (0, _budget),                              # 每月預算(NT$),0 = 未設定
+    "expense_categories": ([], _categories),                     # 使用者自己新增的支出類別
+}
+
+
 def set_settings(d):
     """只更新有送來的欄位。
     頭像照片用 avatar_data(圖片的 data URL)上傳,會自動把 avatar 設成 custom。"""
@@ -545,30 +571,10 @@ def set_settings(d):
     d = dict(d)
     avatar_data = d.pop("avatar_data", None)
     for key, value in d.items():
-        if key not in DEFAULT_SETTINGS or key == "avatar_photo":
+        check = SETTINGS.get(key, (None, None))[1]
+        if check is None:
             raise ValueError(f"Unknown setting: {key}")
-        if key in ("notifications", "tutorial_done"):
-            if not isinstance(value, bool):
-                raise ValueError(f"{key} must be true or false")
-        elif key == "notify_time":
-            value = _time(value)
-            if not value:
-                raise ValueError("Please enter a valid time")
-        elif key == "name":
-            value = _text(value, "Nickname", 20)
-        elif key == "avatar" and value not in AVATARS:
-            raise ValueError("Unknown avatar")
-        elif key == "theme" and value not in THEMES:
-            raise ValueError("Unknown theme")
-        elif key == "language" and value not in LANGUAGES:
-            raise ValueError("Unknown language")
-        elif key == "font_size" and value not in FONT_SIZES:
-            raise ValueError("Unknown font size")
-        elif key == "monthly_budget":
-            value = _budget(value)
-        elif key == "expense_categories":
-            value = _categories(value)
-        s[key] = value
+        s[key] = check(value)
 
     if avatar_data:
         s["avatar"] = "custom"
