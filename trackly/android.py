@@ -1,16 +1,19 @@
-"""只在 Android 上用:補上 Toga 的 WebView 沒有的兩件事。
+"""只在 Android 上用:補上 Toga 的 WebView 沒有的幾件事。
 
 1. 選照片:網頁裡的 <input type="file">(日記照片、頭像)在 Android WebView 裡
    預設按了沒反應,要由 App 打開系統的選擇器,再把選到的檔案交回網頁。
 2. 返回鍵:按手機的返回鍵時,按畫面上的「‹」返回;已經在分頁首頁就把 App 縮到背景。
+3. 全螢幕:藏起狀態列與導覽列,畫面延伸到鏡頭挖孔旁,不留白邊。
 
 WebChromeClient 是 Java 的類別,要用 static_proxy 繼承;
 所以 pyproject.toml 的 build_gradle_extra_content 要列出 "trackly.android"。
 """
+from android import R
 from android.os import Build
-from android.view import KeyEvent, View
+from android.view import KeyEvent, View, ViewGroup, WindowManager
 from android.webkit import ValueCallback, WebChromeClient, WebView
-from java import Override, dynamic_proxy, jboolean, static_proxy
+from androidx.core.view import OnApplyWindowInsetsListener, ViewCompat
+from java import Override, cast, dynamic_proxy, jboolean, static_proxy
 
 
 class PhotoPicker(static_proxy(WebChromeClient)):
@@ -64,8 +67,41 @@ class AfterBack(dynamic_proxy(ValueCallback)):
             self.app._impl.native.moveTaskToBack(True)
 
 
-def fullscreen(activity):
+class NoMargins(dynamic_proxy(OnApplyWindowInsetsListener)):
+    """Briefcase 的 MainActivity 會把畫面往內縮「狀態列 + 鏡頭挖孔」那麼多;
+    狀態列藏起來後,挖孔那一截還在,就變成上面一條白邊。全螢幕時一律不留邊。"""
+
+    def onApplyWindowInsets(self, view, insets):
+        params = cast(ViewGroup.MarginLayoutParams, view.getLayoutParams())
+        params.setMargins(0, 0, 0, 0)
+        view.setLayoutParams(params)
+        return insets
+
+
+def fill_screen(app, activity):
+    """讓 App 的畫面延伸到鏡頭挖孔旁邊,並拿掉 Briefcase 留的邊(網頁的 safe-area 會自己避開鏡頭)"""
+    window = activity.getWindow()
+    if Build.VERSION.SDK_INT >= 28:              # Android 9 以上才有挖孔設定
+        attrs = window.getAttributes()
+        attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        window.setAttributes(attrs)
+    app.no_margins = NoMargins()                 # 留一個參照,避免被回收
+    content = activity.findViewById(R.id.content)
+    for i in range(content.getChildCount()):
+        child = content.getChildAt(i)
+        if child.getClass().getName() == "android.view.View":
+            child.setVisibility(View.GONE)       # Briefcase 畫狀態列底色的那條
+        else:
+            ViewCompat.setOnApplyWindowInsetsListener(child, app.no_margins)
+            ViewCompat.requestApplyInsets(child)
+
+
+def fullscreen(app, activity):
     """藏起上面的狀態列與下面的導覽列,App 填滿整個螢幕(從邊緣滑一下會暫時出現)"""
+    try:
+        fill_screen(app, activity)
+    except Exception as e:                       # 拿不掉白邊也要繼續藏狀態列
+        print(f"Trackly: can't fill the cutout area: {e}")
     try:
         window = activity.getWindow()
         decor = window.getDecorView()
@@ -93,7 +129,7 @@ def setup(app, webview):
     settings.setUseWideViewPort(True)
     settings.setLoadWithOverviewMode(True)
     settings.setTextZoom(100)
-    fullscreen(app._impl.native)
+    fullscreen(app, app._impl.native)
     app.photo_picker = PhotoPicker(app)          # 留一個參照,避免被回收
     native.setWebChromeClient(app.photo_picker)
     app.back_key = BackKey(app, native)
