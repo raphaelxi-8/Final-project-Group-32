@@ -1,0 +1,62 @@
+# 打包成手機 App 的設定(BeeWare Briefcase)。用法見 README 的「做成手機 App」。
+[tool.briefcase]
+project_name = "Trackly"
+bundle = "tw.edu.nthu.group32"
+version = "0.1.0"
+url = "https://github.com/raphaelxi-8/Final-project-Group-32"
+license = "LicenseRef-Proprietary"
+author = "Group 32"
+author_email = "group32@example.com"
+
+[tool.briefcase.app.trackly]
+formal_name = "Trackly"
+description = "Small steps, big growth. To-do list, expenses and journal in one app."
+long_description = """Trackly combines a check list, an expense tracker and a journal.
+Everything is stored on the phone; no server or internet connection is needed."""
+# App 裡要放的程式:手機外殼 trackly/,加上原本的後端與畫面
+sources = [
+    "trackly",
+    "app.py",
+    "db.py",
+    "categories.py",
+    "i18n.py",
+    "views",
+    "static",
+]
+requires = [
+    "flask>=3.0",
+]
+
+[tool.briefcase.app.trackly.windows]
+requires = [
+    "toga-winforms~=0.5.0",
+]
+
+[tool.briefcase.app.trackly.macOS]
+universal_build = true
+requires = [
+    "toga-cocoa~=0.5.0",
+    "std-nslog~=2.0.0",
+]
+
+[tool.briefcase.app.trackly.iOS]
+requires = [
+    "toga-iOS~=0.5.0",
+]
+# iPhone 選照片時要顯示的權限說明
+info."NSPhotoLibraryUsageDescription" = "Trackly uses your photos for journal entries and your profile picture."
+info."NSCameraUsageDescription" = "Trackly can take a photo for a journal entry or your profile picture."
+
+[tool.briefcase.app.trackly.android]
+requires = [
+    "toga-android~=0.5.0",
+]
+base_theme = "Theme.MaterialComponents.Light.NoActionBar"
+build_gradle_dependencies = [
+    "com.google.android.material:material:1.13.0",
+    "androidx.webkit:webkit:1.15.0",       # WebView 需要
+]
+# toga 的 WebView 與我們的選照片 / 返回鍵(trackly/android.py)都要繼承 Java 類別
+build_gradle_extra_content = """
+chaquopy.defaultConfig.staticProxy("toga_android.widgets.internal.webview", "trackly.android")
+"""
