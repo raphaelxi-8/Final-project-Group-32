@@ -8,6 +8,7 @@ from .ui import (CAT_COLOR, IMG, PERIODS, TAG_ICON, TRASH_ICON, cat_parts, dolla
 
 # ================================================================= EXPENSE
 def period_tabs(c, act):
+    """Today / Week / Month / Year 切換按鈕"""
     buttons = "".join(
         f'<button data-act="{act}" data-arg="{k}" data-period="{k}" aria-pressed="{pressed(c.ex_period == k)}">'
         f'{esc(period_label(c.t, k))}</button>' for k in PERIODS)
@@ -28,6 +29,7 @@ def trend(c, s):
 
 
 def period_entries(c):
+    """目前期間(與類別篩選)內的收支紀錄,依時間排序"""
     s = c.ex_summary[c.ex_period]
     rows = [e for e in c.data["expenses"] if s["start"] <= e["date"] <= s["end"]]
     if c.ex_cat != "all":
@@ -37,6 +39,7 @@ def period_entries(c):
 
 
 def period_heading(c):
+    """清單標題:(期間名稱, 日期範圍),例如 ("Week", "11 / 16 – 11 / 22")"""
     s = c.ex_summary[c.ex_period]
     label = period_label(c.t, c.ex_period)
     if c.ex_period == "day":
@@ -102,6 +105,7 @@ def categories(c, p):
 
 @screen("expense", tab="expense")
 def expense_screen(c, p):
+    """Expense 分頁:總支出卡片、預算、類別篩選、收支清單"""
     t = c.t
     s = c.ex_summary[c.ex_period]
     shown_parts = cat_parts(c, s["categories"])
@@ -168,6 +172,7 @@ def expense_screen(c, p):
 
 @screen("stats", tab="expense")
 def stats(c, p):
+    """Statistics 頁:目前期間的總支出與各類別明細"""
     t = c.t
     s = c.ex_summary[c.ex_period]
     parts = cat_parts(c, s["categories"])
@@ -192,6 +197,7 @@ def stats(c, p):
 
 @screen("expenseForm", tab="expense", form=True)
 def expense_form(c, p):
+    """新增 / 編輯收支的表單"""
     t, d = c.t, c.cats.normalize(c.draft)      # 切換收入 / 支出後,類別要在對應的清單裡
     kind = d.get("kind", "expense")
     delete = (f'<button class="btn danger" data-act="deleteExpense">{esc(t("delete_expense"))}</button>'

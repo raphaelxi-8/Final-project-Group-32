@@ -8,6 +8,7 @@ from .ui import (IMG, PRESET_TAGS, add_days, esc, fmt_date, fmt_short, month_nam
 
 # ================================================================= JOURNAL
 def journal_card(c, j):
+    """日記清單裡的一張卡片(照片、日期心情、標題、前 80 字、標籤)"""
     photo = f'<img class="ph" src="{esc(j["photo_url"])}" alt="">' if j["photo_url"] else ""
     body = j["body"] if len(j["body"]) <= 80 else j["body"][:80] + "…"
     tags = (f'<div class="tags">{" &nbsp;·&nbsp; ".join(esc(x) for x in j["tags"])}</div>' if j["tags"] else "")
@@ -19,6 +20,7 @@ def journal_card(c, j):
 
 @screen("journal", tab="journal")
 def journal_screen(c, p):
+    """Journal 分頁:這一週的日期列,選到那天的日記"""
     t, day = c.t, c.jr_day
     start = add_days(day, -((parse(day).weekday() + 1) % 7))     # this week's Sunday
     has = {j["date"] for j in c.data["journals"]}
@@ -58,6 +60,7 @@ def draft_photo(d):
 
 @screen("journalForm", tab="journal", form=True)
 def journal_form(c, p):
+    """寫 / 編輯日記的表單(日期、心情、標題、內容、照片、標籤)"""
     t, d = c.t, c.draft
     chosen = list(d.get("tags") or [])
     all_tags = PRESET_TAGS + [x for x in chosen if x not in PRESET_TAGS]
@@ -82,6 +85,7 @@ def journal_form(c, p):
 
 @screen("photos", tab="journal")
 def photos(c, p):
+    """幫日記選照片的畫面"""
     t = c.t
     src = draft_photo(c.draft)
     preview = f'<img class="photo-big" src="{esc(src)}" alt="">' if src else '<div class="photo-big"></div>'
@@ -95,6 +99,7 @@ def photos(c, p):
 
 @screen("journalDetail", tab="journal")
 def journal_detail(c, p):
+    """一篇日記的完整內容"""
     t = c.t
     j = next((x for x in c.data["journals"] if x["id"] == p.get("id")), None)
     if j is None:
@@ -111,6 +116,7 @@ def journal_detail(c, p):
 
 @screen("searchResults")
 def search_results(c, p=None):
+    """搜尋結果(打字時只更新這一塊);比對標題、內容、標籤與心情"""
     query = c.search.strip().lower()
     if not query:
         return ""
@@ -124,6 +130,7 @@ def search_results(c, p=None):
 
 @screen("search", tab="journal")
 def search(c, p):
+    """日記搜尋畫面"""
     t = c.t
     return (f'<div class="screen">{title_row(t("search_title"), t.lang == "zh")}'
             f'<input class="box" style="margin-top:20px;background:var(--soft)" id="search-input" '

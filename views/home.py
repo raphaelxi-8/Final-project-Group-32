@@ -9,6 +9,7 @@ from .ui import (IMG, cat_parts, check_box, dollars, donut, esc, fit, fmt_date, 
 # ================================================================= HOME
 @screen("home", tab="home")
 def home(c, p):
+    """Home 分頁:日期、今日心情、日記照片、今天的任務、花費小卡"""
     t, data, day = c.t, c.data, c.day
     moods = "".join(
         f'<button class="mood-btn" data-act="mood" data-arg="{m}" aria-pressed="{pressed(c.mood == m)}" '

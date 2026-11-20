@@ -9,6 +9,7 @@ from .ui import (CHECK_MARK, IMG, TRASH_ICON, check_box, esc, fmt_date, nl, pres
 # ================================================================= CHECK LIST
 @screen("tasks", tab="tasks")
 def tasks_screen(c, p):
+    """Check List 分頁:日期切換、完成進度、類別篩選、未完成 / 已完成任務"""
     t, date_, cat = c.t, c.cl_date, c.cl_cat
     day_tasks = [x for x in c.data["tasks"] if x["date"] == date_]
     done = sum(1 for x in day_tasks if x["done"])
@@ -96,6 +97,7 @@ def tasks_screen(c, p):
 
 @screen("taskForm", tab="tasks", form=True)
 def task_form(c, p):
+    """新增 / 編輯任務的表單(有 id 就是編輯,多一個刪除按鈕)"""
     t, d = c.t, c.draft
     delete = (f'<button class="btn danger" data-act="deleteTask">{esc(t("delete_task"))}</button>'
               if p.get("id") else "")

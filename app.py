@@ -1,5 +1,15 @@
-"""Trackly 後端:用 Flask 提供介面(由 views.py 產生畫面)與資料 API。
+"""Trackly 後端:用 Flask 提供介面(由 views/ 產生畫面)與資料 API。
 執行方式:python app.py   然後用瀏覽器開啟 http://127.0.0.1:5050
+
+網址一覽(每個路由只轉手給 views 或 db,真正的工作不在這裡):
+    GET  /                 整個 App 的外框        → views.shell
+    POST /ui/render        畫一個畫面(回傳 HTML)  → views.render
+    POST /ui/draft         表單一開始的內容        → views.initial_draft
+    GET  /photos/<檔名>     日記照片、頭像
+    /api/...               資料的讀寫,一律 JSON   → db.py(詳細欄位見 API.md)
+
+錯誤處理:db.py 檢查輸入,錯了 raise ValueError → 400;找不到紀錄 NotFoundError → 404。
+回應都是 {"error": "訊息"},手機端會顯示成提示。
 """
 from flask import Flask, jsonify, request, send_from_directory
 
@@ -13,6 +23,7 @@ db.init_db()
 
 
 def body():
+    """請求的 JSON 內容;一定要是物件 {...}"""
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         raise ValueError("Invalid request")

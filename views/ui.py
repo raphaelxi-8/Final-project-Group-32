@@ -51,6 +51,7 @@ def screen(name, tab=None, form=False):
 
 # ---------------------------------------------------------------- helpers
 def esc(value):
+    """放進 HTML 前先跳脫特殊字元(None 變成空字串)"""
     return escape(str(value if value is not None else ""), quote=True)
 
 
@@ -60,6 +61,7 @@ def nl(value):
 
 
 def money(n):
+    """1234.5 → 1,234.5;整數不顯示小數點"""
     n = float(n)
     return f"{n:,.0f}" if n == int(n) else f"{n:,.2f}".rstrip("0").rstrip(".")
 
@@ -67,6 +69,14 @@ def money(n):
 def dollars(n):
     """-$1,234 而不是 $-1,234"""
     return ("-" if float(n) < 0 else "") + "$" + money(abs(float(n)))
+
+
+def _three_digits(x):
+    """大約留 3 位數字,去掉多餘的 0:1.28、12.3、128"""
+    if x >= 100:
+        return f"{x:.0f}"
+    decimals = 2 if x < 10 else 1
+    return f"{x:.{decimals}f}".rstrip("0").rstrip(".")
 
 
 def short(n, lang="zh"):
@@ -79,9 +89,7 @@ def short(n, lang="zh"):
              else [(999.5e6, 1e9, "B"), (999.5e3, 1e6, "M"), (1e4, 1e3, "K")])
     for start, size, unit in units:
         if a >= start:
-            x = a / size
-            text = f"{x:.0f}" if x >= 100 else f"{x:.2f}".rstrip("0").rstrip(".") if x < 10 else f"{x:.1f}".rstrip("0").rstrip(".")
-            return f"{sign}{text}{unit}"
+            return f"{sign}{_three_digits(a / size)}{unit}"
     return sign + money(a)
 
 
@@ -99,23 +107,28 @@ def fit(text, base, box):
 
 
 def parse(iso):
+    """YYYY-MM-DD 字串 → date"""
     return datetime.strptime(iso, "%Y-%m-%d").date()
 
 
 def add_days(iso, n):
+    """日期往後 / 往前 n 天"""
     return (parse(iso) + timedelta(days=n)).isoformat()
 
 
 def fmt_date(iso):
+    """2026-11-18 → 2026 / 11 / 18"""
     y, m, d = iso.split("-")
     return f"{y} / {m} / {d}"
 
 
 def fmt_short(iso):
+    """2026-11-18 → 11 / 18"""
     return f"{int(iso[5:7])} / {int(iso[8:10])}"
 
 
 def month_name(ym):
+    """2026-11 → November"""
     return calendar.month_name[int(ym[5:7])]
 
 
@@ -125,10 +138,12 @@ def period_label(t, period):
 
 
 def pressed(flag):
+    """aria-pressed 屬性的值"""
     return "true" if flag else "false"
 
 
 def task_icon(cat):
+    """任務類別的圖示(不認得的類別用 Others)"""
     return f"{IMG}task-{cats.task_key(cat).lower()}.png"
 
 
@@ -164,11 +179,13 @@ def avatar_choices(c, act):
 
 
 def draft_avatar(c):
+    """表單上目前要顯示的頭像"""
     d = c.draft
     return avatar_src(d.get("avatar"), c.settings["avatar_photo"], d.get("preview", ""))
 
 
 def valid_day(value, fallback):
+    """是正確的日期就回傳它,否則回傳 fallback"""
     try:
         return parse(value).isoformat()
     except (TypeError, ValueError):
@@ -250,6 +267,7 @@ class Ctx:
 
 # ---------------------------------------------------------------- shared pieces
 def title_row(title, tc=False):
+    """子畫面頂端的「‹ 返回 + 標題」;tc=True 用中文字體"""
     return (f'<div class="title-row"><button class="back" data-act="back" aria-label="Back">‹</button>'
             f'<h1 class="{"tc" if tc else ""}">{esc(title)}</h1></div>')
 
@@ -289,16 +307,19 @@ def cat_parts(c, totals):
 
 
 def check_box(done, small=False):
+    """任務前面的圓形勾選框"""
     mark = f'<img class="ico" src="{IMG}icon-check.svg" alt="">' if done else ""
     return f'<span class="check {"small" if small else ""}">{mark}</span>'
 
 
 def state_screen(title, text, buttons, img="panda-small.png"):
+    """置中的熊貓 + 標題 + 說明 + 按鈕(錯誤、找不到等狀態畫面)"""
     return (f'<div class="screen state"><img class="panda" src="{IMG}{img}" alt="">'
             f'<h2>{esc(title)}</h2><p>{nl(text)}</p>{buttons}</div>')
 
 
 def primary(label, act, arg=None, extra_class="", style=""):
+    """主要按鈕(紫色)"""
     arg_attr = f' data-arg="{esc(arg)}"' if arg is not None else ""
     return (f'<button class="btn primary {extra_class}" style="{style}" data-act="{act}"{arg_attr}>'
             f'{esc(label)}</button>')

@@ -24,6 +24,7 @@ def name_setup(c, p):
 
 @screen("welcome", tab="home")
 def welcome(c, p):
+    """歡迎畫面:開始教學或略過"""
     t = c.t
     hello = f'<div class="tag">{esc(t("hello", c.settings["name"]))}</div>' if c.settings["name"] else ""
     return f"""<div class="screen welcome">{hello}
@@ -38,6 +39,7 @@ def welcome(c, p):
 
 @screen("error")
 def error(c, p):
+    """「再檢查一下吧」畫面:顯示後端的錯誤訊息(中文介面會翻成中文)"""
     message = translate_error(p.get("message", ""), c.t.lang)
     return state_screen(c.t("check_again"), message, primary(c.t("error_back"), "back", extra_class="center"))
 

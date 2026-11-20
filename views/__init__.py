@@ -19,19 +19,19 @@ def initial_draft(kind, item_id=None, ui=None):
     """表單一開始的內容:新增時用預設值,編輯時從資料庫讀出來"""
     c = Ctx(ui, None)
     now = str((ui or {}).get("now") or "")
-    if kind == "task":
+    if kind == "task":                     # 新任務:預設是 Check List 正在看的那天
         if item_id:
             task = _find(c.data["tasks"], item_id)
             return {k: task[k] for k in ("title", "date", "start", "end", "category", "note")}
         return {"title": "", "date": c.cl_date, "start": "", "end": "", "category": "Study", "note": ""}
-    if kind == "expense":
+    if kind == "expense":                  # 新收支:預設 Expense 正在看的那天;是今天才自動帶入現在時間
         if item_id:
             e = _find(c.data["expenses"], item_id)
             return {k: e[k] for k in ("title", "amount", "kind", "category", "date", "time", "note")}
         same_day = c.ex_ref == c.day
         return {"title": "", "amount": "", "kind": "expense", "category": "Food", "date": c.ex_ref,
                 "time": now if same_day else "", "note": ""}
-    if kind == "journal":
+    if kind == "journal":                  # 新日記:從 Journal 分頁開的用那天,其他地方開的用今天
         if item_id:
             j = _find(c.data["journals"], item_id)
             return {"date": j["date"], "mood": j["mood"] if j["mood"] in db.MOODS else "happy",
@@ -41,12 +41,13 @@ def initial_draft(kind, item_id=None, ui=None):
         return {"date": c.jr_day if from_journal_tab else c.day, "mood": c.mood or "happy",
                 "title": "", "body": "", "tags": [], "photo": "", "photoUrl": "", "preview": "",
                 "removePhoto": False}
-    if kind == "profile":
+    if kind == "profile":                  # 個人資料:目前的名字與頭像
         return {"name": c.settings["name"], "avatar": c.settings["avatar"], "preview": ""}
     raise ValueError("Unknown form")
 
 
 def _find(items, item_id):
+    """在清單裡找指定 id 的項目;沒有就 NotFoundError(→ 404)"""
     for item in items:
         if item["id"] == item_id:
             return item
