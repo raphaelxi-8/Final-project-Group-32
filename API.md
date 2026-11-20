@@ -257,3 +257,24 @@ left out falls back to today / "all".
 
 `POST /ui/draft` with `{ "kind": "task" | "expense" | "journal" | "profile", "id": 3, "ui": {...} }`
 returns the starting values of a form (empty for new items, saved values when editing).
+
+## Saving forms — `POST /ui/submit` and `POST /ui/delete`
+
+The screens save through a **form module** (see `GLOSSARY.md`), which decides what is stored and what the app
+does next. So far only `"expense"` uses it; tasks and journals still save through `/api/*`.
+
+`POST /ui/submit` with `{ "kind": "expense", "id": 3 | null, "draft": {...}, "ui": {...} }` saves the draft
+(`id: null` = add) and `POST /ui/delete` with `{ "kind": "expense", "id": 3, "where": "form" | "row" }` deletes.
+Both reply with what `app.js` should do next:
+
+```json
+{ "root": "expense", "ui": {}, "toast": ["expense_added", { "amount": "1,234.5" }] }
+```
+
+| Field | Meaning |
+|---|---|
+| `root` | tab to go back to; `null` = stay on the current screen (deleting from a list row) |
+| `ui` | changes to the `ui` object, per tab, e.g. `{ "cl": { "date": "2026-11-18" } }` |
+| `toast` | `[key, args]`: which `strings` message to show, with its `{placeholders}` filled in |
+
+Errors are the same as the data routes: `400 {"error": ...}` for invalid input, `404` if the record is gone.

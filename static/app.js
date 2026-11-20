@@ -128,8 +128,20 @@
     state.file = null; state.dirty = false;
     return go(screen, id ? { id: +id } : {});
   }
+  // Saving / deleting a record: Python (the form module in views/) does the work and replies
+  // {root, ui, toast} = which tab to go back to (null = stay), ui changes, which bubble to show.
+  async function follow(r) {
+    if (r.root) setRoot(r.root);
+    Object.entries(r.ui).forEach(([k, v]) => Object.assign(ui[k], v));
+    await render();
+    toast(...r.toast);
+  }
+  const submit = async (kind) =>
+    follow(await save(() => post("/ui/submit", { kind, id: top().params.id ?? null, draft: state.draft, ui })));
+  const DELETE_MODAL = { expense: "deleteExpense", task: "deleteTask", journal: "deleteJournal" };
+  const remove = (kind, id, where) => modal(DELETE_MODAL[kind], () =>
+    save(() => post("/ui/delete", { kind, id: +id, where })).then(follow).catch(() => {}));
   const settingsNow = async () => (await API.loadAll(ui.day)).settings;
-  const formatMoney = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
   // ---------- what each button does ----------
   const ACTIONS = {
@@ -195,16 +207,9 @@
     newExpense: () => openForm("expense", "expenseForm"),
     editExpense: (id) => openForm("expense", "expenseForm", id),
     exKind: (k) => { state.draft.kind = k; state.dirty = true; render(); },
-    saveExpense: async () => {
-      const id = top().params.id, amount = state.draft.amount;
-      await save(() => (id ? API.updateExpense(id, state.draft) : API.addExpense(state.draft)));
-      setRoot("expense"); await render();
-      id ? toast("expense_updated") : toast("expense_added", { amount: formatMoney(amount) });
-    },
-    deleteExpense: () => modal("deleteExpense", async () => {
-      await API.deleteExpense(top().params.id); tabTo("expense", true); toast("deleted");
-    }),
-    deleteExpenseRow: (id) => modal("deleteExpense", async () => { await API.deleteExpense(+id); await render(); toast("deleted"); }),
+    saveExpense: () => submit("expense"),
+    deleteExpense: () => remove("expense", top().params.id, "form"),
+    deleteExpenseRow: (id) => remove("expense", id, "row"),
     saveBudget: async () => {
       await save(() => API.setSettings({ monthly_budget: $("#budget-input").value || 0 }));
       state.stack.pop(); await render(); toast("saved");

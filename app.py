@@ -5,6 +5,8 @@
     GET  /                 整個 App 的外框        → views.shell
     POST /ui/render        畫一個畫面(回傳 HTML)  → views.render
     POST /ui/draft         表單一開始的內容        → views.initial_draft
+    POST /ui/submit        表單存檔,回傳下一步    → views.submit(表單模組,例如 ExpenseForm)
+    POST /ui/delete        刪除一筆紀錄           → views.delete
     GET  /photos/<檔名>     日記照片、頭像
     /api/...               資料的讀寫,一律 JSON   → db.py(詳細欄位見 API.md)
 
@@ -60,14 +62,33 @@ def ui_render():
                                 data.get("ui"), data.get("draft")))
 
 
+def record_id(data, required=False):
+    """請求裡的紀錄 id:整數,或(不是必填時)null = 新增"""
+    item_id = data.get("id")
+    if not (isinstance(item_id, int) or (item_id is None and not required)):
+        raise ValueError("Invalid id")
+    return item_id
+
+
 @app.post("/ui/draft")
 def ui_draft():
     """新增 / 編輯表單一開始的內容"""
     data = body()
-    item_id = data.get("id")
-    if item_id is not None and not isinstance(item_id, int):
-        raise ValueError("Invalid id")
-    return jsonify(views.initial_draft(data.get("kind"), item_id, data.get("ui")))
+    return jsonify(views.initial_draft(data.get("kind"), record_id(data), data.get("ui")))
+
+
+@app.post("/ui/submit")
+def ui_submit():
+    """表單按「儲存」:存檔並回傳接下來要做的事(回到哪個分頁、顯示哪個提示)"""
+    data = body()
+    return jsonify(views.submit(data.get("kind"), record_id(data), data.get("draft"), data.get("ui")))
+
+
+@app.post("/ui/delete")
+def ui_delete():
+    """刪除一筆紀錄(表單上的刪除鈕或列表那一列的垃圾桶)"""
+    data = body()
+    return jsonify(views.delete(data.get("kind"), record_id(data, required=True), data.get("where")))
 
 
 @app.get("/photos/<path:name>")

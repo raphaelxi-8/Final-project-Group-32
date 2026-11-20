@@ -1,10 +1,12 @@
 """Expense 分頁:支出列表、統計、預算、自訂類別、記帳表單。"""
 
 import categories as cats
+import db
 
 from .icons import exp_badge, exp_glyph
-from .ui import (CAT_COLOR, IMG, PERIODS, TAG_ICON, TRASH_ICON, cat_parts, dollars, donut, esc, fit,
-    fmt_date, fmt_short, money, nl, period_label, pressed, primary, screen, short, smart, title_row)
+from .ui import (CAT_COLOR, IMG, PERIODS, TAG_ICON, TRASH_ICON, Form, cat_parts, dollars, donut, esc, fit,
+    fmt_date, fmt_short, form, money, next_step, nl, period_label, pressed, primary, screen, short, smart,
+    title_row)
 
 
 # ================================================================= EXPENSE
@@ -220,3 +222,33 @@ def expense_form(c, p):
       <label class="field-label">{esc(t("note"))}</label>
       <label class="row-input"><input data-bind="note" maxlength="200" value="{esc(d.get("note"))}"></label>
       <div class="form-actions">{primary(t("save_expense"), "saveExpense", extra_class="center")}{delete}</div></div></div>"""
+
+
+@form
+class ExpenseForm(Form):
+    """收支表單:草稿、存檔、存完回到 Expense 分頁並顯示金額"""
+    kind, tab, records = "expense", "expense", "expenses"
+    fields = ("title", "amount", "kind", "category", "date", "time", "note")
+
+    def draft(self, c, record):
+        if record:
+            return {k: record[k] for k in self.fields}
+        # 新收支:預設 Expense 正在看的那天;是今天才自動帶入現在時間
+        now = str(c.ui.get("now") or "") if c.ex_ref == c.day else ""
+        return {"title": "", "amount": "", "kind": "expense", "category": "Food", "date": c.ex_ref,
+                "time": now, "note": ""}
+
+    def payload(self, c, draft):
+        # 和表單畫面一樣:類別不在收入 / 支出的清單裡就換成第一個
+        return super().payload(c, c.cats.normalize(dict(draft)))
+
+    def save(self, item_id, payload):
+        return db.update_expense(item_id, payload) if item_id else db.add_expense(payload)
+
+    def delete(self, item_id):
+        db.delete_expense(item_id)
+
+    def after_save(self, c, item_id, saved):
+        if item_id:
+            return next_step(self.tab, "expense_updated")
+        return next_step(self.tab, "expense_added", {"amount": money(saved["amount"])})

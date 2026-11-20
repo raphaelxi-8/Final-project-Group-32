@@ -10,30 +10,45 @@ from i18n import Translator
 
 # 匯入各分頁模組,它們的 @screen 才會註冊
 from . import checklist, expense, home, journal, onboarding, pickers, settings  # noqa: F401
-from .ui import Ctx, IMG, SCREENS, esc
+from .ui import FORMS, Ctx, IMG, SCREENS, esc, find
 from .ui import dollars, fit, short, smart  # noqa: F401  (測試直接使用)
 
 
-# ================================================================= FORM DRAFTS
+# ================================================================= FORMS
+def form_module(kind):
+    """依表單種類找到表單模組(支出 → ExpenseForm…)"""
+    if kind not in FORMS:
+        raise ValueError("Unknown form")
+    return FORMS[kind]
+
+
+def submit(kind, item_id, draft, ui=None):
+    """/ui/submit:存檔,回傳 app.js 接下來要做的事(見 ui.next_step)"""
+    if not isinstance(draft, dict):
+        raise ValueError("Invalid request")
+    return form_module(kind).submit(Ctx(ui, draft), item_id)
+
+
+def delete(kind, item_id, where):
+    """/ui/delete:刪除;where = "form"(從表單刪)或 "row"(從列表那一列刪)"""
+    if where not in ("form", "row"):
+        raise ValueError("Invalid request")
+    return form_module(kind).remove(item_id, where)
+
+
 def initial_draft(kind, item_id=None, ui=None):
     """表單一開始的內容:新增時用預設值,編輯時從資料庫讀出來"""
     c = Ctx(ui, None)
-    now = str((ui or {}).get("now") or "")
+    if kind in FORMS:
+        return FORMS[kind].initial(c, item_id)
     if kind == "task":                     # 新任務:預設是 Check List 正在看的那天
         if item_id:
-            task = _find(c.data["tasks"], item_id)
+            task = find(c.data["tasks"], item_id)
             return {k: task[k] for k in ("title", "date", "start", "end", "category", "note")}
         return {"title": "", "date": c.cl_date, "start": "", "end": "", "category": "Study", "note": ""}
-    if kind == "expense":                  # 新收支:預設 Expense 正在看的那天;是今天才自動帶入現在時間
-        if item_id:
-            e = _find(c.data["expenses"], item_id)
-            return {k: e[k] for k in ("title", "amount", "kind", "category", "date", "time", "note")}
-        same_day = c.ex_ref == c.day
-        return {"title": "", "amount": "", "kind": "expense", "category": "Food", "date": c.ex_ref,
-                "time": now if same_day else "", "note": ""}
     if kind == "journal":                  # 新日記:從 Journal 分頁開的用那天,其他地方開的用今天
         if item_id:
-            j = _find(c.data["journals"], item_id)
+            j = find(c.data["journals"], item_id)
             return {"date": j["date"], "mood": j["mood"] if j["mood"] in db.MOODS else "happy",
                     "title": j["title"], "body": j["body"], "tags": list(j["tags"]), "photo": j["photo"],
                     "photoUrl": j["photo_url"], "preview": "", "removePhoto": False}
@@ -44,14 +59,6 @@ def initial_draft(kind, item_id=None, ui=None):
     if kind == "profile":                  # 個人資料:目前的名字與頭像
         return {"name": c.settings["name"], "avatar": c.settings["avatar"], "preview": ""}
     raise ValueError("Unknown form")
-
-
-def _find(items, item_id):
-    """在清單裡找指定 id 的項目;沒有就 NotFoundError(→ 404)"""
-    for item in items:
-        if item["id"] == item_id:
-            return item
-    raise db.NotFoundError(item_id)
 
 
 # ================================================================= ENTRY POINTS

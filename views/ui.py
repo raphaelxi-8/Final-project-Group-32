@@ -51,6 +51,69 @@ def screen(name, tab=None, form=False):
     return register
 
 
+# ---------------------------------------------------------------- form modules
+FORMS = {}
+
+
+def form(cls):
+    """註冊表單模組:@form 放在 class ExpenseForm(Form) 上面"""
+    FORMS[cls.kind] = cls()
+    return cls
+
+
+def find(items, item_id):
+    """在清單裡找指定 id 的項目;沒有就 NotFoundError(→ 404)"""
+    for item in items:
+        if item["id"] == item_id:
+            return item
+    raise db.NotFoundError(item_id)
+
+
+def next_step(root, toast, args=None, ui=None):
+    """存檔 / 刪除後要 app.js 做的事:回到哪個分頁(None = 留在原畫面)、ui 要改什麼、顯示哪個提示"""
+    return {"root": root, "ui": ui or {}, "toast": [toast, args or {}]}
+
+
+class Form:
+    """一種紀錄(支出、任務、日記)的表單模組:草稿 → 存檔 → 接下來去哪裡,都在這裡。
+    app.js 只負責收集輸入,再把草稿送到 /ui/submit、/ui/delete。
+
+    子類別要設定 kind(表單種類)、tab(存完回到的分頁)、records(Ctx.data 裡的清單名稱)、
+    fields(要存的欄位),並寫 draft / save / delete / after_save。"""
+    kind = tab = records = None
+    fields = ()
+
+    def initial(self, c, item_id=None):
+        """表單一開始的內容:編輯時從資料庫讀出那筆紀錄"""
+        return self.draft(c, find(c.data[self.records], item_id) if item_id else None)
+
+    def submit(self, c, item_id):
+        """存檔(有 id 就是編輯),回傳接下來要做的事"""
+        saved = self.save(item_id, self.payload(c, c.draft))
+        return self.after_save(c, item_id, saved)
+
+    def remove(self, item_id, where):
+        """刪除:從表單刪就回到分頁;從列表那一列刪就留在原畫面"""
+        self.delete(item_id)
+        return next_step(self.tab if where == "form" else None, "deleted")
+
+    def payload(self, c, draft):
+        """要存進資料庫的欄位(草稿裡其他只給畫面用的東西不存)"""
+        return {k: draft.get(k) for k in self.fields}
+
+    def draft(self, c, record):
+        raise NotImplementedError
+
+    def save(self, item_id, payload):
+        raise NotImplementedError
+
+    def delete(self, item_id):
+        raise NotImplementedError
+
+    def after_save(self, c, item_id, saved):
+        raise NotImplementedError
+
+
 # ---------------------------------------------------------------- helpers
 def esc(value):
     """放進 HTML 前先跳脫特殊字元(None 變成空字串)"""
