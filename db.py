@@ -12,6 +12,8 @@ import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
+import categories
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("TRACKLY_DB", os.path.join(BASE_DIR, "trackly.db"))
 PHOTO_DIR = os.environ.get("TRACKLY_PHOTOS", os.path.join(BASE_DIR, "photos"))
@@ -46,7 +48,6 @@ AVATARS = ("panda", "photo", "custom")
 THEMES = ("light", "dark")
 LANGUAGES = ("zh", "en")
 FONT_SIZES = ("small", "standard", "large")
-BUILTIN_EXPENSE_CATEGORIES = ("Food", "Transport", "Shopping", "Others")
 MAX_CUSTOM_CATEGORIES = 8
 
 
@@ -528,7 +529,7 @@ def _categories(value):
     result = []
     for name in value:
         name = _text(name, "Category", 20)
-        if name.lower() in (c.lower() for c in BUILTIN_EXPENSE_CATEGORIES):
+        if name.lower() in (c.lower() for c in categories.EXPENSE_FIXED):
             raise ValueError("That category already exists")
         if name.lower() in (c.lower() for c in result):
             raise ValueError("That category already exists")

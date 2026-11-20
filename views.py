@@ -7,13 +7,11 @@ import calendar
 from datetime import date, datetime, timedelta
 from html import escape
 
+import categories as cats
 import db
 from i18n import Translator, translate_error
 
 IMG = "/static/img/"
-TASK_CATS = ["Study", "Life", "Health", "Others"]
-EXP_CATS = ["Food", "Transport", "Shopping", "Others"]
-INCOME_CATS = ["Allowance", "Salary", "Others"]
 CAT_COLOR = {"Food": "var(--cat-food)", "Transport": "var(--cat-transport)",
              "Shopping": "var(--cat-shopping)", "Others": "var(--cat-others)"}
 # 使用者自訂類別依序使用的顏色(柔和色,和設計稿的四色搭配)
@@ -122,16 +120,12 @@ def pressed(flag):
 
 
 def task_icon(cat):
-    return f"{IMG}task-{(cat if cat in TASK_CATS else 'Others').lower()}.png"
+    return f"{IMG}task-{cats.task_key(cat).lower()}.png"
 
 
-def exp_group(cat, known=EXP_CATS):
-    """不在已知類別清單裡的,都算 Others"""
-    return cat if cat in known else "Others"
-
-
-def exp_icon(cat):
-    return f"{IMG}cat-{exp_group(cat).lower()}.png"
+def exp_icon(fixed_cat):
+    """內建支出類別(或 Others)的圖示"""
+    return f"{IMG}cat-{fixed_cat.lower()}.png"
 
 
 def avatar_src(avatar, photo_file="", preview=""):
@@ -181,6 +175,7 @@ class Ctx:
         self.data = db.get_all(self.day)
         self.settings = self.data["settings"]
         self.t = Translator(self.settings["language"])
+        self.cats = cats.ExpenseCategories(self.settings.get("expense_categories"))
         self.ui = ui
         self.draft = draft if isinstance(draft, dict) else {}
         cl, ex, jr, cal = (ui.get(k) or {} for k in ("cl", "ex", "jr", "cal"))
@@ -205,29 +200,17 @@ class Ctx:
     def cat(self, name):
         return self.t(name)
 
-    # ---- 支出類別(內建 + 使用者自訂)
-    @property
-    def custom_cats(self):
-        return list(self.settings.get("expense_categories") or [])
-
-    @property
-    def exp_cats(self):
-        """Food, Transport, Shopping, 自訂…, Others"""
-        return EXP_CATS[:3] + self.custom_cats + ["Others"]
-
-    def exp_group(self, cat):
-        return exp_group(cat, self.exp_cats)
-
+    # ---- 支出類別(內建 + 使用者自訂),規則在 categories.py
     def cat_color(self, cat):
         if cat in CAT_COLOR:
             return CAT_COLOR[cat]
-        custom = self.custom_cats
-        return CUSTOM_COLORS[custom.index(cat) % len(CUSTOM_COLORS)] if cat in custom else CAT_COLOR["Others"]
+        i = self.cats.custom_index(cat)
+        return CUSTOM_COLORS[i % len(CUSTOM_COLORS)] if i is not None else CAT_COLOR[cats.OTHERS]
 
     def exp_icon_html(self, cat, size=32):
         """類別的圓形小圖示;自訂類別用彩色圓 + 第一個字"""
-        group = self.exp_group(cat)
-        if group in EXP_CATS:
+        group = self.cats.group(cat)
+        if self.cats.is_fixed(group):
             return f'<img class="cat-ico" style="width:{size}px;height:{size}px" src="{exp_icon(group)}" alt="">'
         return (f'<span class="cat-ico letter" style="width:{size}px;height:{size}px;background:{self.cat_color(group)}">'
                 f'{esc(group[:1].upper())}</span>')
@@ -271,13 +254,14 @@ def donut(size, stroke, parts, center=""):
             f'<div class="center">{center}</div></div>')
 
 
-def cat_parts(c, categories):
-    """各類別的支出合計(內建三類 + 自訂類別 + Others),給甜甜圈圖與圖例用"""
-    keys = c.exp_cats
-    sums = dict.fromkeys(keys, 0.0)
-    for name, value in (categories or {}).items():
-        sums[c.exp_group(name)] += value
-    return [{"key": k, "value": sums[k], "color": c.cat_color(k)} for k in keys]
+def cat_parts(c, totals):
+    """各類別的支出合計,給甜甜圈圖與圖例用。
+    內建類別和 Others 一定列出;自訂類別有花費才列出。"""
+    sums = dict.fromkeys(c.cats.all, 0.0)
+    for name, value in (totals or {}).items():
+        sums[c.cats.group(name)] += value
+    return [{"key": k, "value": v, "color": c.cat_color(k)} for k, v in sums.items()
+            if c.cats.is_fixed(k) or v]
 
 
 def check_box(done, small=False):
@@ -329,7 +313,7 @@ def home(c, p):
 
     period = c.home_period
     s = data["summary"][period]
-    parts = [x for x in cat_parts(c, s["categories"]) if x["key"] in EXP_CATS or x["value"]][:4]
+    parts = cat_parts(c, s["categories"])[:4]
     legend = "".join(
         f'<div class="r">{c.exp_icon_html(x["key"], 18)}'
         f'<i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
@@ -373,7 +357,7 @@ def tasks_screen(c, p):
     left = len(day_tasks) - done
 
     def in_cat(x, k):
-        return k == "all" or x["category"] == k or (k == "Others" and x["category"] not in TASK_CATS)
+        return k == "all" or x["category"] == k or cats.task_key(x["category"]) == k
 
     shown = [x for x in day_tasks if in_cat(x, cat)]
     if not day_tasks:
@@ -392,7 +376,7 @@ def tasks_screen(c, p):
                      f'{count}<img class="ico" src="{IMG}{icon}" alt="">{esc(t(k))}</button>')
 
     def pill(category):
-        return f"var(--pill-{(category if category in TASK_CATS else 'Others').lower()})"
+        return f"var(--pill-{cats.task_key(category).lower()})"
 
     def row(x):
         when = x["start"] + ("–" + x["end"] if x["end"] else "") if x["start"] else ""
@@ -477,9 +461,8 @@ def task_form(c, p):
 
 
 PICKERS = {
-    "taskCategory": ("category", "task_category_title", lambda c: TASK_CATS),
-    "expenseCategory": ("category", "expense_category_title",
-                        lambda c: INCOME_CATS if c.draft.get("kind") == "income" else c.exp_cats),
+    "taskCategory": ("category", "task_category_title", lambda c: cats.TASK),
+    "expenseCategory": ("category", "expense_category_title", lambda c: c.cats.options(c.draft.get("kind"))),
 }
 
 
@@ -520,7 +503,7 @@ def period_entries(c):
     s = c.ex_summary[c.ex_period]
     rows = [e for e in c.data["expenses"] if s["start"] <= e["date"] <= s["end"]]
     if c.ex_cat != "all":
-        rows = [e for e in rows if e["kind"] == "expense" and c.exp_group(e["category"]) == c.ex_cat]
+        rows = [e for e in rows if e["kind"] == "expense" and c.cats.group(e["category"]) == c.ex_cat]
     rows.sort(key=lambda e: e["date"] + (e["time"] or "99:99"), reverse=not c.ex_asc)
     return rows
 
@@ -573,12 +556,12 @@ def budget(c, p):
 def categories(c, p):
     """管理自訂支出類別"""
     t = c.t
-    custom = c.custom_cats
+    custom = c.cats.custom
     rows = "".join(
         f'<div class="list-row">{c.exp_icon_html(name)}<span style="flex:1">{esc(name)}</span>'
         f'<button class="trash" data-act="removeCategory" data-arg="{esc(name)}" aria-label="{esc(t("remove"))}">{TRASH_ICON}</button></div>'
         for name in custom) or f'<p class="empty-msg">{esc(t("no_custom"))}</p>'
-    builtin = "".join(f'<span class="pill" style="background:{CAT_COLOR[k]};color:#39305f">{esc(t(k))}</span>' for k in EXP_CATS)
+    builtin = "".join(f'<span class="pill" style="background:{CAT_COLOR[k]};color:#39305f">{esc(t(k))}</span>' for k in cats.EXPENSE_FIXED)
     return f"""<div class="screen"><div class="form-card">{title_row(t("categories_title"), t.lang == "zh")}
       <p class="note" style="margin:16px 0 10px">{nl(t("categories_sub"))}</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">{builtin}</div>
@@ -590,8 +573,7 @@ def categories(c, p):
 def expense_screen(c, p):
     t = c.t
     s = c.ex_summary[c.ex_period]
-    parts = cat_parts(c, s["categories"])
-    shown_parts = [x for x in parts if x["key"] in EXP_CATS or x["value"]]
+    shown_parts = cat_parts(c, s["categories"])
     legend = "".join(
         f'<div class="r"><i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
         f'{esc(c.cat(x["key"]))}<b>$&nbsp;{short(x["value"], t.lang)}</b></div>' for x in shown_parts[:6])
@@ -599,7 +581,7 @@ def expense_screen(c, p):
                   ("Food", f'<img src="{IMG}glyph-food.png" alt="">'),
                   ("Transport", f'<img src="{IMG}glyph-transport.png" alt="">'),
                   ("Shopping", f'<img src="{IMG}glyph-shopping.png" alt="">')]
-    chip_icons += [(name, TAG_ICON) for name in c.custom_cats]
+    chip_icons += [(name, TAG_ICON) for name in c.cats.custom]
     chip_icons += [("Others", f'<img class="ico" src="{IMG}icon-others.svg" alt="">')]
     chips = "".join(f'<button class="chip5" data-act="exCat" data-arg="{esc(k)}" aria-pressed="{pressed(c.ex_cat == k)}">'
                     f'{icon}<span class="lbl">{esc(t(k))}</span></button>' for k, icon in chip_icons)
@@ -656,7 +638,7 @@ def expense_screen(c, p):
 def stats(c, p):
     t = c.t
     s = c.ex_summary[c.ex_period]
-    parts = [x for x in cat_parts(c, s["categories"]) if x["key"] in EXP_CATS or x["value"]]
+    parts = cat_parts(c, s["categories"])
     label, _ = period_heading(c)
     chips = "".join(
         f'<button class="option" style="justify-content:center;{"background:var(--soft-2)" if c.ex_period == k else ""}" '
@@ -884,7 +866,7 @@ def settings_screen(c, p):
       <h3 class="group">{esc(t("group_money"))}</h3>
       <div class="set-list">
         {row("go", "$", t("budget_title"), budget_label).replace('data-act="go"', 'data-act="go" data-arg="budget"')}
-        {row("go", "＃", t("categories_title"), t("n_custom", len(c.custom_cats))).replace('data-act="go"', 'data-act="go" data-arg="categories"')}
+        {row("go", "＃", t("categories_title"), t("n_custom", len(c.cats.custom))).replace('data-act="go"', 'data-act="go" data-arg="categories"')}
       </div>
       <h3 class="group">{esc(t("group_data"))}</h3>
       <div class="set-list">{row("go", "⤓", t("data_row")).replace('data-act="go"', 'data-act="go" data-arg="data"')}</div>
@@ -1105,14 +1087,6 @@ def _find(items, item_id):
     raise db.NotFoundError(item_id)
 
 
-# 換成收入 / 支出時,類別要換成對應清單裡的
-def fix_category(draft, expense_options=EXP_CATS):
-    options = INCOME_CATS if draft.get("kind") == "income" else expense_options
-    if draft.get("category") not in options:
-        draft["category"] = options[0]
-    return draft
-
-
 # ================================================================= ENTRY POINTS
 CLIENT_STRINGS = ("saved", "deleted", "photo_too_large", "conn_error", "task_added", "task_updated",
                   "expense_added", "expense_updated", "journal_saved_toast")
@@ -1135,7 +1109,7 @@ def render(screen, params=None, ui=None, draft=None):
         html = tutorial_card(c.t, step)
     else:
         if screen == "expenseForm":
-            fix_category(c.draft, c.exp_cats)
+            c.cats.normalize(c.draft)
         html = SCREENS[screen](c, params)
     return {
         "html": html,
