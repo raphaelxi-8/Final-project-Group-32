@@ -3,6 +3,12 @@
 "zh" 的文字與 Figma 設計稿一致;"en" 是英文版。
 底部導覽列在兩種語言都保留英文標籤(設計稿的註記)。
 值可以是字串、清單、字典,或需要參數的函式(例如 notif_on("20:00"))。
+
+怎麼用:
+- 畫面用 Translator:t = Translator("zh");t("today_mood") → "今日心情"
+- 找不到的 key 原樣回傳,所以 t("Food")、使用者自訂的類別名稱都可以直接丟進去
+- ZH 是主表;EN 先複製 ZH,再覆蓋要翻成英文的部分(沒覆蓋的就沿用 ZH)
+- 後端的錯誤訊息是英文,translate_error() 在中文介面時把它翻成中文
 """
 
 ZH = {
@@ -18,7 +24,6 @@ ZH = {
     # ---- Check List ----
     "checklist_sub": "Plan today, achieve tomorrow.",
     "tasks": "Tasks",
-    "encourage": "再完成一件小事，\n就離目標更近了 ♡",
     "encourage_done": "今天的任務\n全部完成了！♡",
     "encourage_empty": "今天想完成\n哪些小事呢？",
     "add_task": "Add a new task",
@@ -41,8 +46,6 @@ ZH = {
     "note": "備註",
     "save_task": "儲存任務",
     "delete_task": "刪除任務",
-    "task_saved": "任務已儲存！",
-    "task_saved_text": "每完成一小步，都值得給自己鼓勵。",
     "continue": "繼續",
     "delete_task_q": "刪除這個任務？",
     "delete_task_text": "刪除後將從清單移除。",
@@ -51,7 +54,6 @@ ZH = {
     "task_category_title": "任務類別",
     "pick_one": "選擇一項；保留其他已選內容。",
     "done": "完成",
-    "edit": "編輯",
     "back": "返回",
     # ---- Expense ----
     "today": "Today", "week": "Week", "month": "Month", "year": "Year",
@@ -71,8 +73,6 @@ ZH = {
     "type_expense": "支出", "type_income": "收入",
     "save_expense": "儲存支出",
     "delete_expense": "刪除支出",
-    "expense_saved": "支出已儲存！",
-    "expense_saved_text": "看見每一筆，找到生活的平衡。",
     "delete_expense_q": "刪除這筆支出？",
     "delete_expense_text": "刪除後將從紀錄移除。",
     "expense_category_title": "支出類別",
@@ -107,8 +107,6 @@ ZH = {
     "tag_ph": "新增標籤",
     "add": "新增",
     "save_journal": "儲存日記",
-    "journal_saved": "日記已儲存！",
-    "journal_saved_text": "今天的小片刻，已經好好收藏了。",
     "journal_detail": "Journal detail",
     "edit_journal": "編輯日記",
     "delete": "刪除",
@@ -175,7 +173,6 @@ ZH = {
     "check_again": "再檢查一下吧",
     "error_back": "返回修正",
     "conn_error": "連不上 Trackly",
-    "conn_error_text": "請確認電腦上的 python app.py 正在執行。",
     "retry": "重新連線",
     # ---- 第一次開啟:輸入名字 ----
     "name_title": "嗨！該怎麼稱呼你？",
@@ -264,14 +261,15 @@ ZH = {
 
 
 def _ordinal(n):
+    """英文序數:1st、2nd、3rd、11th…"""
     return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
+# 英文版:先複製中文表,再覆蓋需要翻譯的文字
 EN = dict(ZH)
 EN.update({
     "today_mood": "Today's mood",
     "no_tasks_today": "No tasks yet today",
-    "encourage": "One more small thing\nand you're closer ♡",
     "encourage_done": "Everything's done\nfor today! ♡",
     "encourage_empty": "What small things\nwill you do today?",
     "empty_tasks_title": "A little blank space",
@@ -287,8 +285,6 @@ EN.update({
     "note": "Note",
     "save_task": "Save task",
     "delete_task": "Delete task",
-    "task_saved": "Task saved!",
-    "task_saved_text": "Every small step deserves a little cheer.",
     "continue": "Continue",
     "delete_task_q": "Delete this task?",
     "delete_task_text": "It will be removed from the list.",
@@ -297,7 +293,6 @@ EN.update({
     "task_category_title": "Task category",
     "pick_one": "Choose one; everything else stays as it is.",
     "done": "Done",
-    "edit": "Edit",
     "back": "Back",
     "income_balance": lambda i, b: f"Income {i} · Balance {b}",
     "expense_form_note": "Amounts are in NT$",
@@ -310,8 +305,6 @@ EN.update({
     "type_expense": "Expense", "type_income": "Income",
     "save_expense": "Save expense",
     "delete_expense": "Delete expense",
-    "expense_saved": "Expense saved!",
-    "expense_saved_text": "See every entry, find your balance.",
     "delete_expense_q": "Delete this entry?",
     "delete_expense_text": "It will be removed from your records.",
     "expense_category_title": "Expense category",
@@ -339,8 +332,6 @@ EN.update({
     "tag_ph": "Add a tag",
     "add": "Add",
     "save_journal": "Save journal",
-    "journal_saved": "Journal saved!",
-    "journal_saved_text": "Today's little moment is safely kept.",
     "edit_journal": "Edit",
     "delete": "Delete",
     "delete_journal_q": "Delete this journal?",
@@ -391,7 +382,6 @@ EN.update({
     "check_again": "Let's check again",
     "error_back": "Go back and fix",
     "conn_error": "Can't reach Trackly",
-    "conn_error_text": "Make sure python app.py is running on the computer.",
     "retry": "Try again",
     "name_title": "Hi! What should we call you?",
     "name_sub": "Pick a name you like. Trackly will greet you with it.",
