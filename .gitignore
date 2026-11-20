@@ -3,3 +3,7 @@ photos/
 __pycache__/
 .pytest_cache/
 .claude/
+.venv/
+build/
+dist/
+logs/
