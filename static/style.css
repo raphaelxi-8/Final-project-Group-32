@@ -76,14 +76,18 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 img { display: block; }
 [hidden] { display: none !important; }
 
-/* ---------- app shell ---------- */
+/* ---------- app shell ----------
+   The app lives in one container that fills the screen; #scroller scrolls, the tab bar stays put.
+   On touch screens (phones, the Android app, tablets) it always fills the whole screen;
+   only with a mouse (a laptop) is it capped / drawn as a phone — see the end of this section. */
+html, body { height: 100%; overflow: hidden; }
 #app {
-  max-width: 430px;
-  min-height: 100%;
-  margin: 0 auto;
-  position: relative;
+  position: relative; height: 100%; margin: 0 auto;
+  overflow: hidden; transform: translateZ(0);   /* makes fixed children stay inside the frame */
   background: var(--bg);
 }
+#scroller { height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+#scroller::-webkit-scrollbar { display: none; }
 .brand-header {
   height: calc(60px + env(safe-area-inset-top));
   padding-top: env(safe-area-inset-top);
@@ -94,15 +98,13 @@ img { display: block; }
 :root[data-theme="dark"] .brand-header img { opacity: .85; }
 #view {
   padding: 8px 0 calc(var(--nav-h) + 24px + env(safe-area-inset-bottom));
-  min-height: calc(100vh - 60px);
 }
 .screen { padding: 0 24px; }
 .screen.tight { padding: 0 18px; }
 
 /* bottom navigation */
 nav.tabs {
-  position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
-  width: 100%; max-width: 430px; z-index: 20;
+  position: absolute; bottom: 0; left: 0; right: 0; z-index: 20;
   background: var(--card);
   border-radius: 28px 28px 0 0;
   box-shadow: var(--shadow-nav);
@@ -475,18 +477,9 @@ input.box {
    completed-task section, delete icons, budget card, grouped settings…
    ===================================================================== */
 
-/* ---- the app lives in one container; on a laptop it looks like a phone ---- */
-html, body { height: 100%; overflow: hidden; }
-#app {
-  position: relative; height: 100vh; height: 100dvh; min-height: 0; max-width: 430px; margin: 0 auto;
-  overflow: hidden; transform: translateZ(0);   /* makes fixed children stay inside the frame */
-  background: var(--bg);
-}
-#scroller { height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-#scroller::-webkit-scrollbar { display: none; }
-#view { min-height: auto; }
-nav.tabs { position: absolute; left: 0; right: 0; transform: none; width: auto; max-width: none; }
-@media (min-width: 600px) and (min-height: 700px) {
+/* ---- on a laptop (mouse/trackpad) the app keeps phone width, and on a big window looks like a phone ---- */
+@media (pointer: fine) { #app { max-width: 430px; } }
+@media (pointer: fine) and (min-width: 600px) and (min-height: 700px) {
   body {
     display: grid; place-items: center;
     background: radial-gradient(1200px 700px at 20% 10%, #efeafd 0%, transparent 60%),
