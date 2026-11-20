@@ -315,14 +315,9 @@ input.box {
 .progress-card .num { font: 700 42px/1 var(--font); }
 .progress-card .num span { font-size: 24px; margin: 0 10px; }
 .progress-card .enc { position: absolute; left: 132px; top: 12px; font: 400 13px/1.5 var(--font-tc); }
-/* the panda sits at the end of the progress bar (bottom-right), never on top of it;
-   multiply melts its near-white background into the card (dark theme: a small rounded sticker instead) */
-.progress-card .panda { position: absolute; right: 10px; bottom: 8px; width: 77px; height: 48px; object-fit: contain;
-  mix-blend-mode: multiply;
-  -webkit-mask-image: radial-gradient(ellipse 75% 95% at 50% 100%, #000 72%, transparent 100%);
-          mask-image: radial-gradient(ellipse 75% 95% at 50% 100%, #000 72%, transparent 100%); }
-:root[data-theme="dark"] .progress-card .panda { mix-blend-mode: normal; border-radius: 10px;
-  -webkit-mask-image: none; mask-image: none; }
+/* the panda sits at the end of the progress bar (bottom-right), never on top of it
+   (panda-*.png have transparent backgrounds, so they sit on the card in light and dark mode) */
+.progress-card .panda { position: absolute; right: 10px; bottom: 8px; width: 77px; height: 48px; object-fit: contain; }
 .progress-card .bar { margin-right: 84px; }
 .bar { height: 7px; background: var(--soft); border-radius: 4px; margin-top: 16px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
