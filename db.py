@@ -1,8 +1,15 @@
 """Trackly 資料層(SQLite)。
-所有資料庫操作都集中在這個檔案,app.py 只負責網頁路由。
-只使用 Python 內建模組。
+
+所有資料庫操作都集中在這個檔案,app.py 只負責網頁路由。只使用 Python 內建模組。
+
+約定:
+- 每個寫入函式先檢查輸入,錯了就 raise ValueError(英文訊息)→ app.py 回 400,
+  畫面上再由 i18n.translate_error 翻成中文。
+- 找不到指定 id 的紀錄 → raise NotFoundError → app.py 回 404。
+- 日期一律是 "YYYY-MM-DD" 字串,時間是 "HH:MM" 字串(字串比較就等於時間先後)。
 """
 import base64
+import calendar
 import json
 import math
 import os
@@ -20,11 +27,12 @@ PHOTO_DIR = os.environ.get("TRACKLY_PHOTOS", os.path.join(BASE_DIR, "photos"))
 
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
 MAX_AMOUNT = 999_999_999          # 單筆金額上限(NT$),太大的數字多半是打錯
+# 支援的圖片:MIME 類型 → (副檔名, 檢查檔頭的函式);檔頭不對就不是真的圖片
 PHOTO_TYPES = {
-    "image/jpeg": ".jpg",
-    "image/png": ".png",
-    "image/gif": ".gif",
-    "image/webp": ".webp",
+    "image/jpeg": (".jpg", lambda raw: raw.startswith(b"\xff\xd8")),
+    "image/png": (".png", lambda raw: raw.startswith(b"\x89PNG")),
+    "image/gif": (".gif", lambda raw: raw.startswith(b"GIF8")),
+    "image/webp": (".webp", lambda raw: raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"),
 }
 # 心情:開心 / 平靜 / 疲倦 / 難過(介面上顯示成表情或文字)
 MOODS = ["happy", "calm", "tired", "sad"]
@@ -42,13 +50,12 @@ class NotFoundError(LookupError):
     """找不到指定的紀錄"""
 
 
-# ---------- 基本工具 ----------
+# ---------- 連線與建表 ----------
 @contextmanager
 def connect():
     """開啟連線;成功時自動 commit,失敗時 rollback,最後一定關閉。"""
     conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+    conn.row_factory = sqlite3.Row          # 查詢結果可以用 row["欄位名"] 取值
     try:
         yield conn
         conn.commit()
@@ -60,10 +67,11 @@ def connect():
 
 
 def today():
-    return date.today().strftime("%Y-%m-%d")
+    return date.today().isoformat()
 
 
 def init_db():
+    """建立資料表(已存在就略過),並幫舊的 trackly.db 補上後來新增的欄位。"""
     os.makedirs(PHOTO_DIR, exist_ok=True)
     with connect() as conn:
         conn.executescript("""
@@ -95,7 +103,7 @@ def init_db():
             emoji TEXT NOT NULL DEFAULT '',          -- 沒有照片時顯示的封面表情
             photo_path TEXT NOT NULL DEFAULT ''      -- 照片檔名(檔案放在 photos/)
         );
-        CREATE TABLE IF NOT EXISTS kv (
+        CREATE TABLE IF NOT EXISTS kv (               -- 每天的心情與所有設定
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
@@ -114,8 +122,28 @@ def _add_column(conn, table, column, definition):
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
+# ---------- 共用的列操作 ----------
+def _get_row(conn, table, row_id):
+    row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (row_id,)).fetchone()
+    if row is None:
+        raise NotFoundError(f"{table} #{row_id} not found")
+    return row
+
+
+def _must_change(cursor, table, row_id):
+    """UPDATE / DELETE 一列都沒動到,代表沒有這個 id"""
+    if cursor.rowcount == 0:
+        raise NotFoundError(f"{table} #{row_id} not found")
+
+
+def _delete(table, row_id):
+    with connect() as conn:
+        _must_change(conn.execute(f"DELETE FROM {table} WHERE id = ?", (row_id,)), table, row_id)
+
+
 # ---------- 輸入驗證 ----------
 def _text(value, name, max_len, required=True):
+    """去掉前後空白;required 時不能空白,也不能超過 max_len 個字"""
     value = str(value if value is not None else "").strip()
     if required and not value:
         raise ValueError(f"{name} is required")
@@ -125,29 +153,31 @@ def _text(value, name, max_len, required=True):
 
 
 def _date(value):
+    """一定要是真的日期,格式 YYYY-MM-DD(2026-02-30 不行)"""
     value = str(value or "")
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-        raise ValueError("Please enter a valid date")
     try:
-        datetime.strptime(value, "%Y-%m-%d")
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            datetime.strptime(value, "%Y-%m-%d")
+            return value
     except ValueError:
-        raise ValueError("Please enter a valid date")
-    return value
+        pass
+    raise ValueError("Please enter a valid date")
 
 
 def _time(value):
+    """可以空白;有填就統一成 HH:MM(例如 9:5 → 09:05),否則字串比較開始/結束時間會出錯"""
     value = str(value or "").strip()
-    if value:
-        try:
-            # 統一成 HH:MM(例如 9:5 -> 09:05),否則字串比較開始/結束時間會出錯
-            value = datetime.strptime(value, "%H:%M").strftime("%H:%M")
-        except ValueError:
-            raise ValueError("Please enter a valid time")
-    return value
+    if not value:
+        return ""
+    try:
+        return datetime.strptime(value, "%H:%M").strftime("%H:%M")
+    except ValueError:
+        raise ValueError("Please enter a valid time")
 
 
-# ---------- 記帳 ----------
+# ---------- 記帳(支出 / 收入) ----------
 def _expense_fields(d):
+    """檢查一筆收支,回傳要寫進資料庫的欄位(順序和 SQL 一樣)"""
     kind = d.get("kind") or "expense"
     if kind not in ("expense", "income"):
         raise ValueError("Type must be expense or income")
@@ -170,17 +200,10 @@ def _expense_fields(d):
     )
 
 
-def _get_row(conn, table, row_id):
-    row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (row_id,)).fetchone()
-    if row is None:
-        raise NotFoundError(f"{table} #{row_id} not found")
-    return row
-
-
 def list_expenses():
+    """新的在前(日期、時間由晚到早)"""
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT * FROM expenses ORDER BY date DESC, time DESC, id DESC").fetchall()
+        rows = conn.execute("SELECT * FROM expenses ORDER BY date DESC, time DESC, id DESC").fetchall()
     return [dict(r) for r in rows]
 
 
@@ -196,22 +219,20 @@ def add_expense(d):
 def update_expense(expense_id, d):
     fields = _expense_fields(d)
     with connect() as conn:
-        _get_row(conn, "expenses", expense_id)
-        conn.execute(
+        _must_change(conn.execute(
             "UPDATE expenses SET title=?, amount=?, category=?, kind=?, date=?, "
-            "note=?, time=? WHERE id=?", fields + (expense_id,))
+            "note=?, time=? WHERE id=?", fields + (expense_id,)), "expenses", expense_id)
         return dict(_get_row(conn, "expenses", expense_id))
 
 
 def delete_expense(expense_id):
-    with connect() as conn:
-        _get_row(conn, "expenses", expense_id)
-        conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
+    _delete("expenses", expense_id)
 
 
+# ---------- 統計(日 / 週 / 月 / 年) ----------
 def get_range(period, ref_day=None):
-    """回傳 (起日, 迄日)。period: day / week(週一到週日) / month / year"""
-    ref = datetime.strptime(_date(ref_day), "%Y-%m-%d").date() if ref_day else date.today()
+    """ref_day 所在期間的 (起日, 迄日)。period: day / week(週一到週日) / month / year"""
+    ref = date.fromisoformat(_date(ref_day)) if ref_day else date.today()
     if period == "day":
         start = end = ref
     elif period == "week":
@@ -219,11 +240,9 @@ def get_range(period, ref_day=None):
         end = start + timedelta(days=6)
     elif period == "month":
         start = ref.replace(day=1)
-        next_month = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
-        end = next_month - timedelta(days=1)
+        end = ref.replace(day=calendar.monthrange(ref.year, ref.month)[1])
     elif period == "year":
-        start = ref.replace(month=1, day=1)
-        end = ref.replace(month=12, day=31)
+        start, end = ref.replace(month=1, day=1), ref.replace(month=12, day=31)
     else:
         raise ValueError("period must be day, week, month or year")
     return start.isoformat(), end.isoformat()
@@ -231,23 +250,23 @@ def get_range(period, ref_day=None):
 
 def _day_before(start):
     """期間開始的前一天,一定落在上一個同類期間裡(用來比較「比昨天 / 上週…」)"""
-    d = datetime.strptime(start, "%Y-%m-%d").date() - timedelta(days=1)
-    return d.isoformat()
+    return (date.fromisoformat(start) - timedelta(days=1)).isoformat()
 
 
 def _period_sums(conn, start, end):
+    """這段期間的 (收入合計, 支出合計, {類別: 支出合計})"""
     rows = conn.execute(
         "SELECT kind, category, SUM(amount) AS s FROM expenses "
         "WHERE date BETWEEN ? AND ? GROUP BY kind, category", (start, end)).fetchall()
     income = expense = 0.0
-    categories = {}
+    by_category = {}
     for r in rows:
         if r["kind"] == "income":
             income += r["s"]
         else:
             expense += r["s"]
-            categories[r["category"]] = categories.get(r["category"], 0.0) + r["s"]
-    return income, expense, categories
+            by_category[r["category"]] = by_category.get(r["category"], 0.0) + r["s"]
+    return income, expense, by_category
 
 
 def summary(period, ref_day=None):
@@ -256,19 +275,20 @@ def summary(period, ref_day=None):
     start, end = get_range(period, ref_day)
     prev_start, prev_end = get_range(period, _day_before(start))
     with connect() as conn:
-        income, expense, categories = _period_sums(conn, start, end)
+        income, expense, by_category = _period_sums(conn, start, end)
         _, prev_expense, _ = _period_sums(conn, prev_start, prev_end)
     return {"start": start, "end": end, "income": income,
             "expense": expense, "total": income - expense,
-            "categories": categories, "prev_expense": prev_expense}
+            "categories": by_category, "prev_expense": prev_expense}
 
 
 def summary_all(ref_day=None):
     return {p: summary(p, ref_day) for p in PERIODS}
 
 
-# ---------- Check List ----------
+# ---------- Check List(任務) ----------
 def _task_fields(d):
+    """檢查一個任務;開始 / 結束時間可以空白,兩個都有時結束不能比開始早"""
     start = _time(d.get("start"))
     end = _time(d.get("end"))
     if start and end and end < start:
@@ -284,6 +304,7 @@ def _task_fields(d):
 
 
 def _task_dict(row):
+    """資料庫欄位名 → API 用的名字(start_time → start,done 變成 true / false)"""
     return {"id": row["id"], "title": row["title"], "date": row["date"],
             "start": row["start_time"], "end": row["end_time"],
             "category": row["category"], "note": row["note"],
@@ -308,55 +329,40 @@ def add_task(d):
 def update_task(task_id, d):
     fields = _task_fields(d)
     with connect() as conn:
-        _get_row(conn, "tasks", task_id)
-        conn.execute(
+        _must_change(conn.execute(
             "UPDATE tasks SET title=?, date=?, start_time=?, end_time=?, "
-            "category=?, note=? WHERE id=?", fields + (task_id,))
+            "category=?, note=? WHERE id=?", fields + (task_id,)), "tasks", task_id)
         return _task_dict(_get_row(conn, "tasks", task_id))
 
 
 def toggle_task(task_id):
+    """勾選 / 取消勾選"""
     with connect() as conn:
-        _get_row(conn, "tasks", task_id)
-        conn.execute("UPDATE tasks SET done = 1 - done WHERE id = ?", (task_id,))
+        _must_change(conn.execute("UPDATE tasks SET done = 1 - done WHERE id = ?", (task_id,)), "tasks", task_id)
         return _task_dict(_get_row(conn, "tasks", task_id))
 
 
 def delete_task(task_id):
-    with connect() as conn:
-        _get_row(conn, "tasks", task_id)
-        conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+    _delete("tasks", task_id)
 
 
-# ---------- Journal(文字 + 照片) ----------
-def _photo_ok(raw, mime):
-    """簡單檢查檔頭,避免把非圖片檔存進來"""
-    if mime == "image/jpeg":
-        return raw.startswith(b"\xff\xd8")
-    if mime == "image/png":
-        return raw.startswith(b"\x89PNG")
-    if mime == "image/gif":
-        return raw.startswith(b"GIF8")
-    if mime == "image/webp":
-        return raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
-    return False
-
-
+# ---------- 照片檔案(日記照片、頭像共用) ----------
 def _save_photo(data_url):
     """把瀏覽器傳來的 data URL 存成 photos/ 裡的檔案,回傳檔名"""
     m = re.fullmatch(r"data:(image/[a-z+.\-]+);base64,(.+)", str(data_url), re.S)
     if not m or m.group(1) not in PHOTO_TYPES:
         raise ValueError("Unsupported image type (use JPG, PNG, GIF or WEBP)")
+    extension, header_ok = PHOTO_TYPES[m.group(1)]
     try:
         raw = base64.b64decode(m.group(2), validate=True)
     except ValueError:
         raise ValueError("Invalid image data")
     if len(raw) > MAX_PHOTO_BYTES:
         raise ValueError("Photo is too large (max 8 MB)")
-    if not _photo_ok(raw, m.group(1)):
+    if not header_ok(raw):
         raise ValueError("The file is not a valid image")
     os.makedirs(PHOTO_DIR, exist_ok=True)
-    name = uuid.uuid4().hex + PHOTO_TYPES[m.group(1)]
+    name = uuid.uuid4().hex + extension          # 隨機檔名,不會撞名也猜不到
     with open(os.path.join(PHOTO_DIR, name), "wb") as f:
         f.write(raw)
     return name
@@ -364,7 +370,7 @@ def _save_photo(data_url):
 
 def _delete_photo(name):
     if name:
-        path = os.path.join(PHOTO_DIR, os.path.basename(name))
+        path = os.path.join(PHOTO_DIR, os.path.basename(name))   # basename:不能刪到 photos/ 以外的檔案
         if os.path.isfile(path):
             os.remove(path)
 
@@ -386,6 +392,7 @@ def _photo_swap(old, data_url=None, remove=False):
         _delete_photo(old)
 
 
+# ---------- Journal(日記:文字 + 照片 + 標籤) ----------
 def _mood(value):
     if value not in MOODS:
         raise ValueError("Please choose a mood")
@@ -393,16 +400,16 @@ def _mood(value):
 
 
 def _tags(value):
-    """標籤:最多 5 個,每個最多 20 字;存成以逗號分隔的字串"""
+    """標籤:最多 5 個,每個最多 20 字,重複的只留一個;存成以逗號分隔的字串"""
     if value in (None, ""):
         return ""
     if not isinstance(value, list):
         raise ValueError("Tags must be a list")
     tags = []
-    for t in value:
-        t = _text(t, "Tag", 20).replace(",", " ")
-        if t not in tags:
-            tags.append(t)
+    for tag in value:
+        tag = _text(tag, "Tag", 20).replace(",", " ")     # 逗號是分隔符號,不能出現在標籤裡
+        if tag not in tags:
+            tags.append(tag)
     if len(tags) > 5:
         raise ValueError("Too many tags (max 5)")
     return ",".join(tags)
@@ -414,7 +421,7 @@ def _journal_fields(d):
         _mood(d.get("mood")),
         _text(d.get("title"), "Title", 80),
         _text(d.get("body"), "Your thoughts", 5000),
-        _text(d.get("photo"), "Cover emoji", 8, required=False),
+        _text(d.get("photo"), "Cover emoji", 8, required=False),    # API 的 "photo" 是封面表情(歷史命名)
         _tags(d.get("tags")),
     )
 
@@ -428,12 +435,12 @@ def _journal_dict(row):
 
 def list_journals():
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT * FROM journals ORDER BY date DESC, id DESC").fetchall()
+        rows = conn.execute("SELECT * FROM journals ORDER BY date DESC, id DESC").fetchall()
     return [_journal_dict(r) for r in rows]
 
 
 def add_journal(d):
+    """d["photo_data"](可選)是照片的 data URL"""
     fields = _journal_fields(d)
     with _photo_swap("", d.get("photo_data")) as photo, connect() as conn:
         cur = conn.execute(
@@ -443,6 +450,7 @@ def add_journal(d):
 
 
 def update_journal(journal_id, d):
+    """d["photo_data"] 換新照片;d["remove_photo"] 移除照片;都沒有就保留原本的"""
     fields = _journal_fields(d)
     with connect() as conn:
         old_photo = _get_row(conn, "journals", journal_id)["photo_path"]
@@ -461,7 +469,7 @@ def delete_journal(journal_id):
     _delete_photo(row["photo_path"])
 
 
-# ---------- 心情與設定 ----------
+# ---------- 心情(kv 表裡的 "mood:YYYY-MM-DD") ----------
 def _kv_get(key, default=None):
     with connect() as conn:
         row = conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
@@ -481,14 +489,13 @@ def get_mood(day):
 
 
 def set_mood(day, mood):
-    day = _date(day)
-    if mood not in MOODS:
-        raise ValueError("Please choose a mood")
-    _kv_set(f"mood:{day}", mood)
+    _kv_set(f"mood:{_date(day)}", _mood(mood))
     return mood
 
 
+# ---------- 設定(kv 表裡的 "settings",存成 JSON) ----------
 def get_settings():
+    """存過的設定;沒存過的欄位用預設值"""
     try:
         saved = json.loads(_kv_get("settings", "{}"))
     except ValueError:
@@ -497,6 +504,7 @@ def get_settings():
 
 
 def _budget(value):
+    """每月預算:空白 = 0(未設定);整數就存整數,否則留兩位小數"""
     try:
         value = float(value if value not in (None, "") else 0)
     except (TypeError, ValueError):
@@ -509,16 +517,16 @@ def _budget(value):
 
 
 def _categories(value):
-    """自訂支出類別:不能和內建的重複、不能空白,最多 8 個"""
+    """自訂支出類別:不能空白、不能和內建或彼此重複(不分大小寫),最多 8 個"""
     if not isinstance(value, list):
         raise ValueError("Categories must be a list")
+    taken = {c.lower() for c in categories.EXPENSE_FIXED}
     result = []
     for name in value:
         name = _text(name, "Category", 20)
-        if name.lower() in (c.lower() for c in categories.EXPENSE_FIXED):
+        if name.lower() in taken:
             raise ValueError("That category already exists")
-        if name.lower() in (c.lower() for c in result):
-            raise ValueError("That category already exists")
+        taken.add(name.lower())
         result.append(name)
     if len(result) > MAX_CUSTOM_CATEGORIES:
         raise ValueError(f"Too many categories (max {MAX_CUSTOM_CATEGORIES})")
@@ -526,6 +534,7 @@ def _categories(value):
 
 
 def _flag(key):
+    """檢查函式:只接受 true / false"""
     def check(value):
         if not isinstance(value, bool):
             raise ValueError(f"{key} must be true or false")
@@ -534,6 +543,7 @@ def _flag(key):
 
 
 def _one_of(options, message):
+    """檢查函式:只接受 options 裡的值"""
     def check(value):
         if value not in options:
             raise ValueError(message)
@@ -589,6 +599,7 @@ def set_settings(d):
 
 # ---------- 整包資料 / 重設 ----------
 def get_all(day=None):
+    """GET /api/data:畫面需要的所有資料(day 預設今天,影響心情與統計)"""
     day = _date(day) if day else today()
     return {
         "expenses": list_expenses(),
@@ -601,6 +612,7 @@ def get_all(day=None):
 
 
 def reset_all():
+    """刪掉所有資料與照片(設定也會回到預設值)"""
     avatar_photo = get_settings()["avatar_photo"]
     with connect() as conn:
         photos = [r["photo_path"] for r in conn.execute(
