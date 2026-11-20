@@ -1,4 +1,4 @@
-/* Trackly styles — values taken from the Figma design "Trackly 設計圖" (393 × 852 frames). */
+﻿/* Trackly styles — values taken from the Figma design "Trackly 設計圖" (393 × 852 frames). */
 
 :root {
   --bg: #f4f1fc;
@@ -442,7 +442,7 @@ input.box {
 .welcome .small { color: var(--muted); font: 400 12px/1.6 var(--font-tc); margin-top: 28px; }
 
 #loading {
-  position: fixed; inset: 0; z-index: 100; background: #ece8f7 url("img/loading.png") center / cover no-repeat;
+  position: fixed; inset: 0; z-index: 100; background: #ece8f7 url("img/loading.jpg") center / cover no-repeat;
   display: flex; align-items: flex-end; justify-content: center; padding: 0 38px calc(26px + env(safe-area-inset-bottom));
 }
 #loading .box { width: 100%; max-width: 318px; text-align: center; }
