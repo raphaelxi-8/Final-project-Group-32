@@ -4,8 +4,10 @@
 這裡讀資料庫、計算統計,回傳畫好的 HTML。按鈕上的 data-act="..." 由 app.js 處理。
 """
 import calendar
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from html import escape
+from typing import Callable, Optional
 
 import categories as cats
 import db
@@ -29,20 +31,23 @@ CHECK_MARK = ('<svg width="14" height="14" viewBox="0 0 24 24" fill="none" strok
 PRESET_TAGS = ["Study", "Coffee", "Exercise"]
 PERIODS = ["day", "week", "month", "year"]
 
-TAB_OF = {
-    "home": "home", "welcome": "home", "nameSetup": "home", "tutorialDone": "home",
-    "tasks": "tasks", "taskForm": "tasks",
-    "expense": "expense", "expenseForm": "expense", "stats": "expense", "budget": "expense",
-    "categories": "expense",
-    "journal": "journal", "journalForm": "journal", "journalDetail": "journal", "photos": "journal",
-    "search": "journal",
-    "settings": "settings", "profile": "settings", "avatars": "settings", "language": "settings",
-    "theme": "settings", "notif": "settings", "about": "settings", "fontSize": "settings", "data": "settings",
-}
+SCREENS = {}
 
 
-# 有「尚未儲存」問題的表單畫面
-FORMS = ["taskForm", "expenseForm", "journalForm", "profile"]
+@dataclass(frozen=True)
+class Screen:
+    """一個畫面:畫 HTML 的函式、底部要亮哪個分頁、是不是有「尚未儲存」問題的表單"""
+    fn: Callable
+    tab: Optional[str] = None
+    form: bool = False
+
+
+def screen(name, tab=None, form=False):
+    """註冊畫面:@screen("expenseForm", tab="expense", form=True)"""
+    def register(fn):
+        SCREENS[name] = Screen(fn, tab, form)
+        return fn
+    return register
 
 
 # ---------------------------------------------------------------- helpers
@@ -281,6 +286,7 @@ def primary(label, act, arg=None, extra_class="", style=""):
 
 
 # ================================================================= HOME
+@screen("home", tab="home")
 def home(c, p):
     t, data, day = c.t, c.data, c.day
     moods = "".join(
@@ -350,6 +356,7 @@ def home(c, p):
 
 
 # ================================================================= CHECK LIST
+@screen("tasks", tab="tasks")
 def tasks_screen(c, p):
     t, date_, cat = c.t, c.cl_date, c.cl_cat
     day_tasks = [x for x in c.data["tasks"] if x["date"] == date_]
@@ -436,6 +443,7 @@ def tasks_screen(c, p):
     </section></div>"""
 
 
+@screen("taskForm", tab="tasks", form=True)
 def task_form(c, p):
     t, d = c.t, c.draft
     delete = (f'<button class="btn danger" data-act="deleteTask">{esc(t("delete_task"))}</button>'
@@ -466,6 +474,7 @@ PICKERS = {
 }
 
 
+@screen("pick")
 def pick(c, p):
     """選項清單(設計稿:任務類別 / 支出類別)"""
     field, title, options = PICKERS.get(p.get("kind"), PICKERS["taskCategory"])
@@ -541,6 +550,7 @@ def budget_card(c):
             f'<span class="chev">›</span></button>')
 
 
+@screen("budget", tab="expense")
 def budget(c, p):
     """設定每月預算"""
     t = c.t
@@ -553,6 +563,7 @@ def budget(c, p):
       <div class="form-actions">{primary(t("budget_save"), "saveBudget", extra_class="center")}{clear}</div></div></div>"""
 
 
+@screen("categories", tab="expense")
 def categories(c, p):
     """管理自訂支出類別"""
     t = c.t
@@ -570,6 +581,7 @@ def categories(c, p):
         <button data-act="addCategory">{esc(t("add_category"))}</button></div></div></div>"""
 
 
+@screen("expense", tab="expense")
 def expense_screen(c, p):
     t = c.t
     s = c.ex_summary[c.ex_period]
@@ -635,6 +647,7 @@ def expense_screen(c, p):
     </section></div>"""
 
 
+@screen("stats", tab="expense")
 def stats(c, p):
     t = c.t
     s = c.ex_summary[c.ex_period]
@@ -658,8 +671,9 @@ def stats(c, p):
       </div></div>"""
 
 
+@screen("expenseForm", tab="expense", form=True)
 def expense_form(c, p):
-    t, d = c.t, c.draft
+    t, d = c.t, c.cats.normalize(c.draft)      # 切換收入 / 支出後,類別要在對應的清單裡
     kind = d.get("kind", "expense")
     delete = (f'<button class="btn danger" data-act="deleteExpense">{esc(t("delete_expense"))}</button>'
               if p.get("id") else "")
@@ -682,6 +696,7 @@ def expense_form(c, p):
       <div class="form-actions">{primary(t("save_expense"), "saveExpense", extra_class="center")}{delete}</div></div></div>"""
 
 
+@screen("calendar")
 def calendar_screen(c, p):
     """月曆(設計稿:Calendar / Expense calendar),有紀錄的日子下方有小圓點"""
     t = c.t
@@ -726,6 +741,7 @@ def journal_card(c, j):
             f'<h3>{esc(j["title"])}</h3><p>{nl(body)}</p>{tags}</button>')
 
 
+@screen("journal", tab="journal")
 def journal_screen(c, p):
     t, day = c.t, c.jr_day
     start = add_days(day, -((parse(day).weekday() + 1) % 7))     # this week's Sunday
@@ -764,6 +780,7 @@ def draft_photo(d):
     return ""
 
 
+@screen("journalForm", tab="journal", form=True)
 def journal_form(c, p):
     t, d = c.t, c.draft
     chosen = list(d.get("tags") or [])
@@ -787,6 +804,7 @@ def journal_form(c, p):
       <div class="form-actions" style="margin-top:20px">{primary(t("save_journal"), "saveJournal")}</div></div>"""
 
 
+@screen("photos", tab="journal")
 def photos(c, p):
     t = c.t
     src = draft_photo(c.draft)
@@ -799,6 +817,7 @@ def photos(c, p):
       <button class="btn soft" data-act="removePhoto">{esc(t("remove_photo"))}</button></div>"""
 
 
+@screen("journalDetail", tab="journal")
 def journal_detail(c, p):
     t = c.t
     j = next((x for x in c.data["journals"] if x["id"] == p.get("id")), None)
@@ -814,6 +833,7 @@ def journal_detail(c, p):
         <button class="btn danger" data-act="deleteJournal" data-arg="{j["id"]}">{esc(t("delete"))}</button></div></div>"""
 
 
+@screen("searchResults")
 def search_results(c, p=None):
     query = c.search.strip().lower()
     if not query:
@@ -826,6 +846,7 @@ def search_results(c, p=None):
     return "".join(journal_card(c, j) for j in hits)
 
 
+@screen("search", tab="journal")
 def search(c, p):
     t = c.t
     return (f'<div class="screen">{title_row(t("search_title"), t.lang == "zh")}'
@@ -835,6 +856,7 @@ def search(c, p):
 
 
 # ================================================================= SETTINGS
+@screen("settings", tab="settings")
 def settings_screen(c, p):
     t, s = c.t, c.settings
 
@@ -878,12 +900,14 @@ def settings_screen(c, p):
       <p class="foot-note">{esc(t("version"))}</p></div>"""
 
 
+@screen("fontSize", tab="settings")
 def font_size(c, p):
     t = c.t
     return _option_screen(c, t("font_title"), t("font_sub"), "setFont", c.settings["font_size"],
                           [(k, t("font_" + k)) for k in db.FONT_SIZES], "")
 
 
+@screen("data", tab="settings")
 def data_screen(c, p):
     t, d = c.t, c.data
     counts = t("data_counts", len(d["tasks"]), len(d["expenses"]), len(d["journals"]))
@@ -893,6 +917,7 @@ def data_screen(c, p):
       <button class="btn danger" data-act="deleteAll">✕&nbsp; {esc(t("delete_all"))}</button></div>"""
 
 
+@screen("profile", tab="settings", form=True)
 def profile(c, p):
     t, d = c.t, c.draft
     return f"""<div class="screen">{title_row(t("profile"))}
@@ -904,6 +929,7 @@ def profile(c, p):
       {primary(t("save_changes"), "saveProfile")}</div>"""
 
 
+@screen("avatars", tab="settings")
 def avatars(c, p):
     t = c.t
     return (f'<div class="screen">{title_row(t("choose_avatar"), t.lang == "zh")}'
@@ -920,18 +946,21 @@ def _option_screen(c, title, sub, act, current, options, note):
             f'<p class="note" style="margin-top:50px">{nl(note)}</p></div>')
 
 
+@screen("language", tab="settings")
 def language(c, p):
     t = c.t
     return _option_screen(c, t("language_title"), t("language_sub"), "setLang", c.settings["language"],
                           [("zh", "繁體中文"), ("en", "English")], t("language_note"))
 
 
+@screen("theme", tab="settings")
 def theme(c, p):
     t = c.t
     return _option_screen(c, t("theme_title"), t("theme_sub"), "setTheme", c.settings["theme"],
                           [("light", "🌞 " + t("light")), ("dark", "◐ " + t("dark"))], t("theme_note"))
 
 
+@screen("notif", tab="settings")
 def notif(c, p):
     t, s = c.t, c.settings
     status = t("notif_on", s["notify_time"]) if s["notifications"] else t("notif_off")
@@ -944,6 +973,7 @@ def notif(c, p):
       <button class="option" data-act="notifOff">{esc(t("turn_off"))}</button></div>"""
 
 
+@screen("about", tab="settings")
 def about(c, p):
     t = c.t
     return f"""<div class="screen">{title_row(t("about_title"))}
@@ -955,6 +985,7 @@ def about(c, p):
 
 
 # ================================================================= FIRST LAUNCH / WELCOME / ERROR
+@screen("nameSetup", tab="home")
 def name_setup(c, p):
     """第一次開啟:輸入自己的名字、選頭像(樣式沿用設計稿的 Profile 畫面)"""
     t, d = c.t, c.draft
@@ -970,6 +1001,7 @@ def name_setup(c, p):
       <p class="note" style="text-align:center;margin-top:16px">{esc(t("name_hint"))}</p></div>"""
 
 
+@screen("welcome", tab="home")
 def welcome(c, p):
     t = c.t
     hello = f'<div class="tag">{esc(t("hello", c.settings["name"]))}</div>' if c.settings["name"] else ""
@@ -983,11 +1015,13 @@ def welcome(c, p):
       <p class="small">{nl(t("welcome_note"))}</p></div>"""
 
 
+@screen("error")
 def error(c, p):
     message = translate_error(p.get("message", ""), c.t.lang)
     return state_screen(c.t("check_again"), message, primary(c.t("error_back"), "back", extra_class="center"))
 
 
+@screen("tutorialDone", tab="home")
 def tutorial_done(c, p):
     """教學完成畫面"""
     t = c.t
@@ -1001,17 +1035,6 @@ def tutorial_done(c, p):
       <button class="btn soft center" data-act="replayTutorial">{esc(t("watch_again"))}</button></div>"""
 
 
-SCREENS = {
-    "home": home, "tasks": tasks_screen, "taskForm": task_form, "pick": pick,
-    "expense": expense_screen, "stats": stats, "expenseForm": expense_form, "budget": budget,
-    "categories": categories, "calendar": calendar_screen, "journal": journal_screen,
-    "journalForm": journal_form, "photos": photos, "journalDetail": journal_detail, "search": search,
-    "searchResults": search_results, "settings": settings_screen, "profile": profile, "avatars": avatars,
-    "language": language, "theme": theme, "notif": notif, "about": about, "fontSize": font_size,
-    "data": data_screen, "welcome": welcome, "error": error, "nameSetup": name_setup,
-    "tutorialDone": tutorial_done,
-}
-
 
 # ================================================================= MODAL / TUTORIAL
 MODALS = {
@@ -1023,9 +1046,13 @@ MODALS = {
 }
 
 
-def modal(t, kind):
+@screen("modal")
+def modal(c, p):
     """確認視窗(設計稿:刪除這個任務? / 離開編輯畫面?)"""
-    title, text, ok = MODALS[kind]
+    if p.get("kind") not in MODALS:
+        raise ValueError("Unknown dialog")
+    t = c.t
+    title, text, ok = MODALS[p["kind"]]
     return (f'<div class="modal-wrap"><div class="modal" role="dialog" aria-modal="true">'
             f'<h2>{esc(t(title))}</h2><p>{nl(t(text))}</p>'
             f'<button class="btn danger" data-m="ok">{esc(t(ok))}</button>'
@@ -1035,8 +1062,13 @@ def modal(t, kind):
 TUTORIAL_STEPS = 8
 
 
-def tutorial_card(t, step):
+@screen("tutorial")
+def tutorial_card(c, p):
     """新手教學卡片(設計稿:Tutorial 01–05)"""
+    step = p.get("step")
+    if not isinstance(step, int) or not 0 <= step < TUTORIAL_STEPS:
+        raise ValueError("Unknown tutorial step")
+    t = c.t
     title, text = t("tut")[step]
     last = step == TUTORIAL_STEPS - 1
     return (f'<div class="h"><b>{step + 1:02d} / {TUTORIAL_STEPS:02d} &nbsp;{esc(title)}</b>'
@@ -1094,27 +1126,15 @@ CLIENT_STRINGS = ("saved", "deleted", "photo_too_large", "conn_error", "task_add
 
 def render(screen, params=None, ui=None, draft=None):
     """畫出一個畫面,回傳 app.js 需要的全部資訊"""
-    if screen not in SCREENS and screen not in ("modal", "tutorial"):
+    entry = SCREENS.get(screen)
+    if entry is None:
         raise ValueError("Unknown screen")
-    params = params if isinstance(params, dict) else {}
     c = Ctx(ui, draft)
-    if screen == "modal":
-        if params.get("kind") not in MODALS:
-            raise ValueError("Unknown dialog")
-        html = modal(c.t, params["kind"])
-    elif screen == "tutorial":
-        step = params.get("step")
-        if not isinstance(step, int) or not 0 <= step < TUTORIAL_STEPS:
-            raise ValueError("Unknown tutorial step")
-        html = tutorial_card(c.t, step)
-    else:
-        if screen == "expenseForm":
-            c.cats.normalize(c.draft)
-        html = SCREENS[screen](c, params)
+    html = entry.fn(c, params if isinstance(params, dict) else {})
     return {
         "html": html,
-        "tab": TAB_OF.get(screen),
-        "form": screen in FORMS,
+        "tab": entry.tab,
+        "form": entry.form,
         "theme": c.settings["theme"],
         "font": c.settings["font_size"],
         "lang": c.t.lang,

@@ -3,6 +3,8 @@ import re
 
 import pytest
 
+import views
+
 DAY = "2026-11-18"          # a Wednesday
 UI = {"day": DAY}
 
@@ -41,14 +43,17 @@ def text_of(html):
 
 
 # ---------- every screen renders, in both languages ----------
-SCREEN_PARAMS = [
-    ("home", {}), ("tasks", {}), ("expense", {}), ("stats", {}), ("budget", {}), ("categories", {}),
-    ("calendar", {"kind": "journal"}), ("calendar", {"kind": "expense"}), ("journal", {}),
-    ("search", {}), ("settings", {}), ("language", {}), ("theme", {}), ("notif", {}), ("fontSize", {}),
-    ("data", {}), ("tutorialDone", {}),
-    ("about", {}), ("welcome", {}), ("error", {"message": "Amount must be greater than 0"}),
-    ("nameSetup", {}),
-]
+# Every registered screen is tested automatically; list params only for screens that need them.
+PARAMS = {
+    "calendar": [{"kind": "journal"}, {"kind": "expense"}],
+    "error": [{"message": "Amount must be greater than 0"}],
+    "pick": [{"kind": "taskCategory"}, {"kind": "expenseCategory"}],
+    "modal": [{"kind": "deleteTask"}],
+    "tutorial": [{"step": 0}],
+}
+FRAGMENTS = {"searchResults"}      # returns "" until there is a query (covered by the search tests)
+SCREEN_PARAMS = [(name, params) for name in views.SCREENS if name not in FRAGMENTS
+                 for params in PARAMS.get(name, [{}])]
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])

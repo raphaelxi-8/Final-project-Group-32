@@ -398,8 +398,7 @@
     if (state.tut === TUT.length - 1) return endTutorial(true);
     state.tut += 1;
     // stay on screens the action itself opened (e.g. the new-task form)
-    const inForm = ["taskForm", "expenseForm", "journalForm"].includes(top().name);
-    if (inForm && TUT[state.tut].screen !== top().name) return showTutorial();
+    if (state.isForm && TUT[state.tut].screen !== top().name) return showTutorial();
     await openStep(state.tut);
   }
   async function showTutorial() {
