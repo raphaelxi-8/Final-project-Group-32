@@ -1,9 +1,10 @@
 """Check List 分頁:任務清單與任務表單。"""
 
 import categories as cats
+import db
 
-from .ui import (CHECK_MARK, IMG, TRASH_ICON, check_box, esc, fmt_date, nl, pressed, primary, screen,
-    task_icon, title_row)
+from .ui import (CHECK_MARK, IMG, TRASH_ICON, Form, check_box, esc, fmt_date, form, next_step, nl, pressed,
+    primary, screen, task_icon, title_row)
 
 
 # ================================================================= CHECK LIST
@@ -119,3 +120,25 @@ def task_form(c, p):
       <label class="field-label">{esc(t("note"))}</label>
       <label class="row-input"><input data-bind="note" maxlength="300" value="{esc(d.get("note"))}"></label>
       <div class="form-actions">{primary(t("save_task"), "saveTask", extra_class="center")}{delete}</div></div></div>"""
+
+
+@form
+class TaskForm(Form):
+    """任務表單:草稿、存檔、存完回到 Check List 並切到那個任務的日期"""
+    kind, tab, records = "task", "tasks", "tasks"
+    fields = ("title", "date", "start", "end", "category", "note")
+
+    def draft(self, c, record):
+        if record:
+            return {k: record[k] for k in self.fields}
+        # 新任務:預設是 Check List 正在看的那天
+        return {"title": "", "date": c.cl_date, "start": "", "end": "", "category": "Study", "note": ""}
+
+    def save(self, item_id, payload):
+        return db.update_task(item_id, payload) if item_id else db.add_task(payload)
+
+    def delete(self, item_id):
+        db.delete_task(item_id)
+
+    def after_save(self, c, item_id, saved):
+        return next_step(self.tab, "task_updated" if item_id else "task_added", ui={"cl": {"date": saved["date"]}})

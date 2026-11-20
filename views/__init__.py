@@ -41,11 +41,6 @@ def initial_draft(kind, item_id=None, ui=None):
     c = Ctx(ui, None)
     if kind in FORMS:
         return FORMS[kind].initial(c, item_id)
-    if kind == "task":                     # 新任務:預設是 Check List 正在看的那天
-        if item_id:
-            task = find(c.data["tasks"], item_id)
-            return {k: task[k] for k in ("title", "date", "start", "end", "category", "note")}
-        return {"title": "", "date": c.cl_date, "start": "", "end": "", "category": "Study", "note": ""}
     if kind == "journal":                  # 新日記:從 Journal 分頁開的用那天,其他地方開的用今天
         if item_id:
             j = find(c.data["journals"], item_id)

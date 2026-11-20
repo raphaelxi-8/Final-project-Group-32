@@ -78,6 +78,54 @@ def test_missing_expense_is_404(client):
         assert r.get_json() == {"error": "That item no longer exists"}
 
 
+# ---------- task ----------
+STUDY = {"title": "Read chapter 3", "date": "2026-11-20", "start": "09:00", "end": "10:00",
+         "category": "Study", "note": ""}
+
+
+def tasks(client):
+    return client.get(f"/api/data?day={DAY}").get_json()["tasks"]
+
+
+def test_add_task_shows_its_day_on_the_check_list(client):
+    r = submit(client, "task", STUDY)
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json() == {"root": "tasks", "ui": {"cl": {"date": "2026-11-20"}}, "toast": ["task_added", {}]}
+    [saved] = tasks(client)
+    assert saved["title"] == "Read chapter 3" and saved["start"] == "09:00"
+
+
+def test_edit_task_updates_it_and_keeps_it_done(client):
+    submit(client, "task", STUDY)
+    item_id = tasks(client)[0]["id"]
+    client.post(f"/api/tasks/{item_id}/toggle")
+    r = submit(client, "task", {**STUDY, "title": "Read chapter 4", "date": DAY}, item_id)
+    assert r.get_json() == {"root": "tasks", "ui": {"cl": {"date": DAY}}, "toast": ["task_updated", {}]}
+    [saved] = tasks(client)
+    assert saved["title"] == "Read chapter 4" and saved["done"]
+
+
+def test_invalid_task_is_rejected_with_the_db_message(client):
+    r = submit(client, "task", {**STUDY, "end": "08:00"})
+    assert r.status_code == 400
+    assert r.get_json() == {"error": "End time must be after start time"}
+    assert tasks(client) == []
+
+
+@pytest.mark.parametrize("where, root", [("form", "tasks"), ("row", None)])
+def test_delete_task(client, where, root):
+    submit(client, "task", STUDY)
+    r = delete(client, "task", tasks(client)[0]["id"], where)
+    assert r.get_json() == {"root": root, "ui": {}, "toast": ["deleted", {}]}
+    assert tasks(client) == []
+
+
+def test_missing_task_is_404(client):
+    for r in (submit(client, "task", STUDY, 999), delete(client, "task", 999, "form")):
+        assert r.status_code == 404
+        assert r.get_json() == {"error": "That item no longer exists"}
+
+
 # ---------- bad requests ----------
 @pytest.mark.parametrize("payload, error", [
     ({"kind": "nope", "id": None, "draft": {}}, "Unknown form"),

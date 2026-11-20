@@ -186,16 +186,9 @@
     },
     newTask: () => openForm("task", "taskForm"),
     editTask: (id) => openForm("task", "taskForm", id),
-    saveTask: async () => {
-      const id = top().params.id;
-      await save(() => (id ? API.updateTask(id, state.draft) : API.addTask(state.draft)));
-      ui.cl.date = state.draft.date;
-      setRoot("tasks"); await render(); toast(id ? "task_updated" : "task_added");
-    },
-    deleteTask: () => modal("deleteTask", async () => {
-      await API.deleteTask(top().params.id); tabTo("tasks", true); toast("deleted");
-    }),
-    deleteTaskRow: (id) => modal("deleteTask", async () => { await API.deleteTask(+id); await render(); toast("deleted"); }),
+    saveTask: () => submit("task"),
+    deleteTask: () => remove("task", top().params.id, "form"),
+    deleteTaskRow: (id) => remove("task", id, "row"),
     pick: (kind) => go("pick", { kind }),
     pickValue: (v) => { state.draft.category = v; state.dirty = true; state.stack.pop(); render(); },
 

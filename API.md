@@ -261,10 +261,10 @@ returns the starting values of a form (empty for new items, saved values when ed
 ## Saving forms — `POST /ui/submit` and `POST /ui/delete`
 
 The screens save through a **form module** (see `GLOSSARY.md`), which decides what is stored and what the app
-does next. So far only `"expense"` uses it; tasks and journals still save through `/api/*`.
+does next. So far `"expense"` and `"task"` use it; journals still save through `/api/*`.
 
-`POST /ui/submit` with `{ "kind": "expense", "id": 3 | null, "draft": {...}, "ui": {...} }` saves the draft
-(`id: null` = add) and `POST /ui/delete` with `{ "kind": "expense", "id": 3, "where": "form" | "row" }` deletes.
+`POST /ui/submit` with `{ "kind": "expense" | "task", "id": 3 | null, "draft": {...}, "ui": {...} }` saves the
+draft (`id: null` = add) and `POST /ui/delete` with `{ "kind": ..., "id": 3, "where": "form" | "row" }` deletes.
 Both reply with what `app.js` should do next:
 
 ```json
