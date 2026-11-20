@@ -2,7 +2,8 @@
 
 import categories as cats
 
-from .ui import (CAT_COLOR, IMG, PERIODS, TAG_ICON, TRASH_ICON, cat_parts, dollars, donut, esc, exp_icon, fit,
+from .icons import exp_badge, exp_glyph
+from .ui import (CAT_COLOR, IMG, PERIODS, TAG_ICON, TRASH_ICON, cat_parts, dollars, donut, esc, fit,
     fmt_date, fmt_short, money, nl, period_label, pressed, primary, screen, short, smart, title_row)
 
 
@@ -113,9 +114,9 @@ def expense_screen(c, p):
         f'<div class="r"><i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
         f'{esc(c.cat(x["key"]))}<b>$&nbsp;{short(x["value"], t.lang)}</b></div>' for x in shown_parts[:6])
     chip_icons = [("all", f'<img class="ico" src="{IMG}icon-all.svg" alt="">'),
-                  ("Food", f'<img src="{IMG}glyph-food.png" alt="">'),
-                  ("Transport", f'<img src="{IMG}glyph-transport.png" alt="">'),
-                  ("Shopping", f'<img src="{IMG}glyph-shopping.png" alt="">')]
+                  ("Food", exp_glyph("Food")),
+                  ("Transport", exp_glyph("Transport")),
+                  ("Shopping", exp_glyph("Shopping"))]
     chip_icons += [(name, TAG_ICON) for name in c.cats.custom]
     chip_icons += [("Others", f'<img class="ico" src="{IMG}icon-others.svg" alt="">')]
     chips = "".join(f'<button class="chip5" data-act="exCat" data-arg="{esc(k)}" aria-pressed="{pressed(c.ex_cat == k)}">'
@@ -128,7 +129,7 @@ def expense_screen(c, p):
         note = f' &nbsp;•&nbsp; {esc(e["note"])}' if e["note"] else ""
         when = f' · {fmt_short(e["date"])}' if c.ex_period != "day" else ""
         sign = "+" if e["kind"] == "income" else "$"
-        icon = (f'<img class="cat-ico" src="{exp_icon("Others")}" alt="">' if e["kind"] == "income"
+        icon = (exp_badge("Others") if e["kind"] == "income"
                 else c.exp_icon_html(e["category"]))
         rows.append(f"""
       <div class="list-row exp-row">

@@ -22,6 +22,12 @@
   --pill-life: #fad9e8;
   --pill-health: #d6e4f7;
   --pill-others: #fbefc8;
+  /* expense category badges (views/icons.py) */
+  --badge-food: #d9daef;
+  --badge-transport: #ffd2e2;
+  --badge-shopping: #d3ddf6;
+  --badge-others: #feecc8;
+  --badge-ink: #231b64;
   --font: "Nunito", "Noto Sans TC", system-ui, sans-serif;
   --font-tc: "Noto Sans TC", "Nunito", system-ui, sans-serif;
   --font-hand: "Caveat", cursive;
@@ -45,10 +51,17 @@
   --pill-life: #5a3346;
   --pill-health: #2f4566;
   --pill-others: #5c5130;
+  --badge-food: #463e66;
+  --badge-transport: #5a3346;
+  --badge-shopping: #2f4566;
+  --badge-others: #5c5130;
+  --badge-ink: #ece8ff;
   color-scheme: dark;
 }
 /* line icons are drawn in the design's ink color; lighten them on dark */
 :root[data-theme="dark"] .ico { filter: brightness(0) invert(0.9); }
+/* paw & leaves on the Home check-list card: soft light tint on dark */
+:root[data-theme="dark"] .mini-foot img { filter: brightness(0) invert(0.85); opacity: .55; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }

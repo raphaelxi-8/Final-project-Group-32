@@ -11,6 +11,8 @@ import categories as cats
 import db
 from i18n import Translator
 
+from .icons import exp_badge
+
 
 IMG = "/static/img/"
 CAT_COLOR = {"Food": "var(--cat-food)", "Transport": "var(--cat-transport)",
@@ -147,11 +149,6 @@ def task_icon(cat):
     return f"{IMG}task-{cats.task_key(cat).lower()}.png"
 
 
-def exp_icon(fixed_cat):
-    """內建支出類別(或 Others)的圖示"""
-    return f"{IMG}cat-{fixed_cat.lower()}.png"
-
-
 def avatar_src(avatar, photo_file="", preview=""):
     """頭像圖片:剛選的預覽 > 上傳的照片 > 內建的熊貓 / 生活照"""
     if preview:
@@ -255,7 +252,7 @@ class Ctx:
         """類別的圓形小圖示;自訂類別用彩色圓 + 第一個字"""
         group = self.cats.group(cat)
         if self.cats.is_fixed(group):
-            return f'<img class="cat-ico" style="width:{size}px;height:{size}px" src="{exp_icon(group)}" alt="">'
+            return exp_badge(group, size)
         return (f'<span class="cat-ico letter" style="width:{size}px;height:{size}px;background:{self.cat_color(group)}">'
                 f'{esc(group[:1].upper())}</span>')
 
