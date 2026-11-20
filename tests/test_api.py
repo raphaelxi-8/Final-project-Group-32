@@ -428,3 +428,36 @@ def test_reset_deletes_profile_photo(client, photo_dir):
     client.post("/api/reset")
     assert os.listdir(photo_dir) == []
     assert client.get("/api/data").get_json()["settings"]["avatar"] == "panda"
+
+
+# ---------- a failed database write never leaves a stray photo or loses the old one ----------
+def _fail(*args, **kwargs):
+    """Stands in for a database write that crashes."""
+    raise RuntimeError("disk full")
+
+
+def test_failed_journal_write_keeps_old_photo(client, photo_dir, monkeypatch):
+    import db
+    j = client.post("/api/journals", json=journal(photo_data=PNG_URL)).get_json()
+    old = os.listdir(photo_dir)
+    with monkeypatch.context() as m:
+        m.setattr(db, "_journal_dict", _fail)                  # fails inside the write, before commit
+        with pytest.raises(RuntimeError):
+            db.update_journal(j["id"], journal(title="New", photo_data=PNG_URL))
+        with pytest.raises(RuntimeError):
+            db.add_journal(journal(photo_data=PNG_URL))
+    assert os.listdir(photo_dir) == old                        # new files removed, old one kept
+    assert db.list_journals()[0]["photo_url"] == j["photo_url"] and len(db.list_journals()) == 1
+
+
+def test_failed_settings_write_keeps_old_avatar(client, photo_dir, monkeypatch):
+    import db
+    first = client.put("/api/settings", json={"avatar_data": PNG_URL}).get_json()["avatar_photo"]
+    with monkeypatch.context() as m:
+        m.setattr(db, "_kv_set", _fail)
+        with pytest.raises(RuntimeError):
+            db.set_settings({"avatar_data": PNG_URL})
+        with pytest.raises(RuntimeError):
+            db.set_settings({"avatar": "panda"})
+    assert os.listdir(photo_dir) == [first]
+    assert db.get_settings()["avatar_photo"] == first

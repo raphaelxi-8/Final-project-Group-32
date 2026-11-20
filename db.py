@@ -242,8 +242,8 @@ def get_range(period, ref_day=None):
     return start.isoformat(), end.isoformat()
 
 
-def _previous_day(period, start):
-    """上一個同類期間裡的某一天(用來比較「比昨天 / 上週…」)"""
+def _day_before(start):
+    """期間開始的前一天,一定落在上一個同類期間裡(用來比較「比昨天 / 上週…」)"""
     d = datetime.strptime(start, "%Y-%m-%d").date() - timedelta(days=1)
     return d.isoformat()
 
@@ -267,7 +267,7 @@ def summary(period, ref_day=None):
     """該期間的 income(收入)、expense(支出)、total(結餘 = 收入 - 支出)、
     categories(各類別支出)與 prev_expense(上一期支出,用來算增減百分比)"""
     start, end = get_range(period, ref_day)
-    prev_start, prev_end = get_range(period, _previous_day(period, start))
+    prev_start, prev_end = get_range(period, _day_before(start))
     with connect() as conn:
         income, expense, categories = _period_sums(conn, start, end)
         _, prev_expense, _ = _period_sums(conn, prev_start, prev_end)
@@ -382,6 +382,23 @@ def _delete_photo(name):
             os.remove(path)
 
 
+@contextmanager
+def _photo_swap(old, data_url=None, remove=False):
+    """換照片:with _photo_swap(舊檔名, 新照片, 是否移除) as 檔名: 把檔名寫進資料庫
+
+    給出要存的檔名(新照片 > 移除時的空字串 > 原本的)。
+    區塊裡出錯 → 刪掉剛存的新檔;成功且換了 → 刪掉舊檔。"""
+    new = _save_photo(data_url) if data_url else ("" if remove else old)
+    try:
+        yield new
+    except Exception:
+        if new != old:
+            _delete_photo(new)
+        raise
+    if new != old:
+        _delete_photo(old)
+
+
 def _mood(value):
     if value not in MOODS:
         raise ValueError("Please choose a mood")
@@ -431,41 +448,23 @@ def list_journals():
 
 def add_journal(d):
     fields = _journal_fields(d)
-    photo_name = _save_photo(d["photo_data"]) if d.get("photo_data") else ""
-    try:
-        with connect() as conn:
-            cur = conn.execute(
-                "INSERT INTO journals (date, mood, title, body, emoji, tags, photo_path) "
-                "VALUES (?,?,?,?,?,?,?)", fields + (photo_name,))
-            return _journal_dict(_get_row(conn, "journals", cur.lastrowid))
-    except Exception:
-        _delete_photo(photo_name)
-        raise
+    with _photo_swap("", d.get("photo_data")) as photo, connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO journals (date, mood, title, body, emoji, tags, photo_path) "
+            "VALUES (?,?,?,?,?,?,?)", fields + (photo,))
+        return _journal_dict(_get_row(conn, "journals", cur.lastrowid))
 
 
 def update_journal(journal_id, d):
     fields = _journal_fields(d)
     with connect() as conn:
-        old = _get_row(conn, "journals", journal_id)
-    old_photo = old["photo_path"]
-    new_photo = old_photo
-    if d.get("photo_data"):
-        new_photo = _save_photo(d["photo_data"])
-    elif d.get("remove_photo"):
-        new_photo = ""
-    try:
-        with connect() as conn:
-            conn.execute(
-                "UPDATE journals SET date=?, mood=?, title=?, body=?, emoji=?, "
-                "tags=?, photo_path=? WHERE id=?", fields + (new_photo, journal_id))
-            result = _journal_dict(_get_row(conn, "journals", journal_id))
-    except Exception:
-        if new_photo != old_photo:
-            _delete_photo(new_photo)
-        raise
-    if new_photo != old_photo:
-        _delete_photo(old_photo)
-    return result
+        old_photo = _get_row(conn, "journals", journal_id)["photo_path"]
+    # 先 commit 新的紀錄,成功後才刪舊照片(所以寫入用自己的連線,放在 _photo_swap 裡面)
+    with _photo_swap(old_photo, d.get("photo_data"), d.get("remove_photo")) as photo, connect() as conn:
+        conn.execute(
+            "UPDATE journals SET date=?, mood=?, title=?, body=?, emoji=?, "
+            "tags=?, photo_path=? WHERE id=?", fields + (photo, journal_id))
+        return _journal_dict(_get_row(conn, "journals", journal_id))
 
 
 def delete_journal(journal_id):
@@ -571,21 +570,14 @@ def set_settings(d):
             value = _categories(value)
         s[key] = value
 
-    old_photo = s["avatar_photo"]
-    new_photo = _save_photo(avatar_data) if avatar_data else ""
-    if new_photo:
-        s["avatar"], s["avatar_photo"] = "custom", new_photo
-    elif s["avatar"] != "custom":
-        s["avatar_photo"] = ""                 # 換回熊貓 / 照片時,刪掉上傳的頭像
-    elif not old_photo:
+    if avatar_data:
+        s["avatar"] = "custom"
+    elif s["avatar"] == "custom" and not s["avatar_photo"]:
         raise ValueError("Please choose a photo")
-    try:
+    # 換回熊貓 / 照片時,刪掉上傳的頭像
+    with _photo_swap(s["avatar_photo"], avatar_data, remove=s["avatar"] != "custom") as photo:
+        s["avatar_photo"] = photo
         _kv_set("settings", json.dumps(s, ensure_ascii=False))
-    except Exception:
-        _delete_photo(new_photo)
-        raise
-    if old_photo and old_photo != s["avatar_photo"]:
-        _delete_photo(old_photo)
     return s
 
 
