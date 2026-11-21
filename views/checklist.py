@@ -1,4 +1,9 @@
-"""Check List 分頁:任務清單與任務表單。"""
+"""Check List 分頁:任務清單與任務表單。
+Check List tab: the task list and the task form.
+
+每個畫面函式收到 c(Ctx:資料、翻譯、介面狀態)與 p(參數),回傳一段 HTML 字串。
+Every screen function gets c (Ctx: data, translations, UI state) and p (params) and
+returns a string of HTML."""
 
 import categories as cats
 import db
@@ -10,16 +15,20 @@ from .ui import (CHECK_MARK, IMG, TRASH_ICON, Form, check_box, esc, fmt_date, fo
 # ================================================================= CHECK LIST
 @screen("tasks", tab="tasks")
 def tasks_screen(c, p):
-    """Check List 分頁:日期切換、完成進度、類別篩選、未完成 / 已完成任務"""
+    """Check List 分頁:日期切換、完成進度、類別篩選、未完成 / 已完成任務
+    Check List tab: day switcher, progress, category filter, to-do / done tasks."""
     t, date_, cat = c.t, c.cl_date, c.cl_cat
+    # 這天的任務、完成幾個、還剩幾個 / this day's tasks, how many are done, how many are left
     day_tasks = [x for x in c.data["tasks"] if x["date"] == date_]
     done = sum(1 for x in day_tasks if x["done"])
     left = len(day_tasks) - done
 
     def in_cat(x, k):
+        """任務 x 是否屬於類別 k("all" = 全部)/ Is task x in category k ("all" = every task)?"""
         return k == "all" or x["category"] == k or cats.task_key(x["category"]) == k
 
     shown = [x for x in day_tasks if in_cat(x, cat)]
+    # 進度卡上的鼓勵文字 / the encouraging text on the progress card
     if not day_tasks:
         enc = t("encourage_empty")
     elif not left:
@@ -27,6 +36,8 @@ def tasks_screen(c, p):
     else:
         enc = t("encourage_n", left)
 
+    # 類別篩選按鈕,右上角的數字 = 這個類別還沒完成的任務數
+    # Category filter chips; the little number = unfinished tasks in that category
     chips = []
     for k, icon in [("all", "icon-all.svg"), ("Study", "icon-study.svg"), ("Life", "icon-life.svg"),
                     ("Health", "icon-health.svg"), ("Others", "icon-others.svg")]:
@@ -36,9 +47,13 @@ def tasks_screen(c, p):
                      f'{count}<img class="ico" src="{IMG}{icon}" alt="">{esc(t(k))}</button>')
 
     def pill(category):
+        """類別標籤的底色(CSS 變數)/ The category label's background colour (a CSS variable)."""
         return f"var(--pill-{cats.task_key(category).lower()})"
 
     def row(x):
+        """一個任務的一列:勾選框、名稱與時間、類別標籤、垃圾桶
+        One task row: tick box, name and time, category label, bin button."""
+        # 有開始時間才顯示時間,例如 "09:00–10:00" / show a time only if there's a start time
         when = x["start"] + ("–" + x["end"] if x["end"] else "") if x["start"] else ""
         sub = f"{esc(when)} · {esc(c.cat(x['category']))}" if when else esc(c.cat(x["category"]))
         return f"""
@@ -51,6 +66,8 @@ def tasks_screen(c, p):
         <button class="trash" data-act="deleteTaskRow" data-arg="{x["id"]}" aria-label="{esc(t("delete"))}">{TRASH_ICON}</button>
       </div>"""
 
+    # 未完成的放上面;已完成的放在可以收合的「已完成」卡片裡
+    # Unfinished tasks go on top; done ones go in a "Done" card that can fold away
     todo_rows = "".join(row(x) for x in shown if not x["done"])
     done_rows = [x for x in shown if x["done"]]
     if done_rows:
@@ -63,6 +80,7 @@ def tasks_screen(c, p):
     banner = f'<div class="banner">{esc(t("all_done_banner"))}</div>' if day_tasks and not left else ""
 
     if not day_tasks:
+        # 這天沒有任務:熊貓 + 「新增第一個任務」/ no tasks that day: panda + "Add your first task"
         body = f"""<div class="state" style="padding-top:20px">
           <img class="panda" style="margin-bottom:16px" src="{IMG}panda-small.png" alt="">
           <h2 style="font-size:22px;margin-bottom:10px">{esc(t("empty_tasks_title"))}</h2>
@@ -76,6 +94,7 @@ def tasks_screen(c, p):
                 f'<button class="btn primary big" style="margin-top:18px" data-act="newTask">'
                 f'＋&nbsp; {esc(t("add_task"))}</button>')
 
+    # 進度條寬度(%)/ progress bar width (%)
     width = done / len(day_tasks) * 100 if day_tasks else 0
     return f"""<div class="screen tight"><section class="cl-card">
       <div class="cl-head"><span class="sq"><img class="ico" src="{IMG}icon-checklist-title.svg" alt=""></span>
@@ -98,7 +117,9 @@ def tasks_screen(c, p):
 
 @screen("taskForm", tab="tasks", form=True)
 def task_form(c, p):
-    """新增 / 編輯任務的表單(有 id 就是編輯,多一個刪除按鈕)"""
+    """新增 / 編輯任務的表單(有 id 就是編輯,多一個刪除按鈕)
+    The add / edit task form (an id means editing, which adds a delete button).
+    Inputs with data-bind="x" are copied into draft["x"] by app.js as you type."""
     t, d = c.t, c.draft
     delete = (f'<button class="btn danger" data-act="deleteTask">{esc(t("delete_task"))}</button>'
               if p.get("id") else "")
@@ -124,21 +145,26 @@ def task_form(c, p):
 
 @form
 class TaskForm(Form):
-    """任務表單:草稿、存檔、存完回到 Check List 並切到那個任務的日期"""
+    """任務表單:草稿、存檔、存完回到 Check List 並切到那個任務的日期
+    Task form: draft, save, then go back to Check List on that task's date."""
     kind, tab, records = "task", "tasks", "tasks"
     fields = ("title", "date", "start", "end", "category", "note")
 
     def draft(self, c, record):
+        """表單一開始的內容 / Starting form values."""
         if record:
             return {k: record[k] for k in self.fields}
-        # 新任務:預設是 Check List 正在看的那天
+        # 新任務:預設是 Check List 正在看的那天 / new task: defaults to the day Check List is showing
         return {"title": "", "date": c.cl_date, "start": "", "end": "", "category": "Study", "note": ""}
 
     def save(self, item_id, payload):
+        """有 id 就更新,沒有就新增 / Update if there's an id, otherwise add."""
         return db.update_task(item_id, payload) if item_id else db.add_task(payload)
 
     def delete(self, item_id):
         db.delete_task(item_id)
 
     def after_save(self, c, item_id, saved):
+        """回到 Check List,切到存好的那天,並顯示「已新增 / 已更新」
+        Back to Check List on the saved day, with an "added / updated" toast."""
         return next_step(self.tab, "task_updated" if item_id else "task_added", ui={"cl": {"date": saved["date"]}})

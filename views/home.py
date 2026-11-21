@@ -1,4 +1,5 @@
-"""Home 分頁。"""
+"""Home 分頁。
+Home tab."""
 
 import db
 
@@ -9,13 +10,17 @@ from .ui import (IMG, cat_parts, check_box, dollars, donut, esc, fit, fmt_date, 
 # ================================================================= HOME
 @screen("home", tab="home")
 def home(c, p):
-    """Home 分頁:日期、今日心情、日記照片、今天的任務、花費小卡"""
+    """Home 分頁:日期、今日心情、日記照片、今天的任務、花費小卡
+    Home tab: date, today's mood, journal photo, today's tasks, spending card."""
     t, data, day = c.t, c.data, c.day
+    # 四個心情按鈕 / the four mood buttons
     moods = "".join(
         f'<button class="mood-btn" data-act="mood" data-arg="{m}" aria-pressed="{pressed(c.mood == m)}" '
         f'aria-label="{esc(t("moods")[m])}"><img class="ico" src="{IMG}mood-{m}.svg" alt=""></button>'
         for m in db.MOODS)
 
+    # 照片卡片:今天的日記;今天沒有就用最新的一篇
+    # Photo card: today's journal entry; if there's none today, the newest one
     journal = next((j for j in data["journals"] if j["date"] == day), None) or \
         (data["journals"][0] if data["journals"] else None)
     change = (f'<button class="photo-chip" data-act="changePhoto" data-arg="{journal["id"] if journal else ""}">'
@@ -28,6 +33,8 @@ def home(c, p):
         photo = f'<img src="{IMG}home-photo.png" alt="">'
     photo_act = f'data-act="openJournal" data-arg="{journal["id"]}"' if journal else 'data-act="newJournal"'
 
+    # Check List 小卡:今天的任務與還沒完成的數量
+    # Check List mini card: today's tasks and how many are still to do
     tasks = [x for x in data["tasks"] if x["date"] == day]
     todo = sum(1 for x in tasks if not x["done"])
     if tasks:
@@ -39,6 +46,7 @@ def home(c, p):
     else:
         task_rows = f'<p class="note" style="margin:8px 0">{esc(t("no_tasks_today"))}</p>'
 
+    # Expense 小卡:目前期間的總花費 + 前四個類別 / Expense mini card: period total + first 4 categories
     period = c.home_period
     s = data["summary"][period]
     parts = cat_parts(c, s["categories"])[:4]

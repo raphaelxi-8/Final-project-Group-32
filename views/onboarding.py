@@ -1,4 +1,5 @@
-"""第一次開啟、歡迎、教學、錯誤畫面與確認視窗。"""
+"""第一次開啟、歡迎、教學、錯誤畫面與確認視窗。
+First launch, welcome, tutorial, the error screen and confirm pop-ups."""
 
 from i18n import translate_error
 
@@ -8,7 +9,8 @@ from .ui import CHECK_MARK, IMG, avatar_choices, draft_avatar, esc, nl, primary,
 # ================================================================= FIRST LAUNCH / WELCOME / ERROR
 @screen("nameSetup", tab="home")
 def name_setup(c, p):
-    """第一次開啟:輸入自己的名字、選頭像(樣式沿用設計稿的 Profile 畫面)"""
+    """第一次開啟:輸入自己的名字、選頭像(樣式沿用設計稿的 Profile 畫面)
+    First launch: type your name and pick an avatar (styled like the design's Profile screen)."""
     t, d = c.t, c.draft
     avatars_html = avatar_choices(c, "setupAvatar")
     return f"""<div class="screen name-setup">
@@ -24,7 +26,7 @@ def name_setup(c, p):
 
 @screen("welcome", tab="home")
 def welcome(c, p):
-    """歡迎畫面:開始教學或略過"""
+    """歡迎畫面:開始教學或略過 / Welcome screen: start the tutorial or skip it."""
     t = c.t
     hello = f'<div class="tag">{esc(t("hello", c.settings["name"]))}</div>' if c.settings["name"] else ""
     return f"""<div class="screen welcome">{hello}
@@ -39,14 +41,15 @@ def welcome(c, p):
 
 @screen("error")
 def error(c, p):
-    """「再檢查一下吧」畫面:顯示後端的錯誤訊息(中文介面會翻成中文)"""
+    """「再檢查一下吧」畫面:顯示後端的錯誤訊息(中文介面會翻成中文)
+    The "Let's check again" screen: shows the backend's error message (translated in the zh UI)."""
     message = translate_error(p.get("message", ""), c.t.lang)
     return state_screen(c.t("check_again"), message, primary(c.t("error_back"), "back", extra_class="center"))
 
 
 @screen("tutorialDone", tab="home")
 def tutorial_done(c, p):
-    """教學完成畫面"""
+    """教學完成畫面 / The "tutorial complete" screen."""
     t = c.t
     items = "".join(f'<li>{CHECK_MARK}<span>{esc(x)}</span></li>' for x in t("tut_done_items"))
     return f"""<div class="screen tut-done">
@@ -59,7 +62,9 @@ def tutorial_done(c, p):
 
 
 
-# ================================================================= MODAL / TUTORIAL
+# ================================================================= MODAL / TUTORIAL(確認視窗 / 教學)
+# 確認視窗的種類 → (標題, 說明, 確認按鈕) 的翻譯 key
+# Pop-up kind → translation keys for (title, text, confirm button)
 MODALS = {
     "deleteTask": ("delete_task_q", "delete_task_text", "confirm_delete"),
     "deleteExpense": ("delete_expense_q", "delete_expense_text", "confirm_delete"),
@@ -71,7 +76,9 @@ MODALS = {
 
 @screen("modal")
 def modal(c, p):
-    """確認視窗(設計稿:刪除這個任務? / 離開編輯畫面?)"""
+    """確認視窗(設計稿:刪除這個任務? / 離開編輯畫面?)
+    Confirm pop-up (in the design: "Delete this task?" / "Leave this screen?").
+    The buttons use data-m="ok" / "cancel"; app.js waits for one of them to be tapped."""
     if p.get("kind") not in MODALS:
         raise ValueError("Unknown dialog")
     t = c.t
@@ -82,18 +89,21 @@ def modal(c, p):
             f'<button class="btn soft" data-m="cancel">{esc(t("cancel_keep_editing"))}</button></div></div>')
 
 
+# 教學有幾步;每一步要點哪裡寫在 app.js 的 TUT / number of tutorial steps; what to tap in each is in TUT in app.js
 TUTORIAL_STEPS = 8
 
 
 @screen("tutorial")
 def tutorial_card(c, p):
-    """新手教學卡片(設計稿:Tutorial 01–05)"""
+    """新手教學卡片(設計稿:Tutorial 01–05)
+    A tutorial card (in the design: Tutorial 01–05): step number, text, progress bar, buttons."""
     step = p.get("step")
     if not isinstance(step, int) or not 0 <= step < TUTORIAL_STEPS:
         raise ValueError("Unknown tutorial step")
     t = c.t
     title, text = t("tut")[step]
     last = step == TUTORIAL_STEPS - 1
+    # {step + 1:02d}:補 0 成兩位數,例如 01 / pads to two digits, e.g. 01
     return (f'<div class="h"><b>{step + 1:02d} / {TUTORIAL_STEPS:02d} &nbsp;{esc(title)}</b>'
             f'<img src="{IMG}panda-small.png" alt=""></div><p>{nl(text)}</p>'
             f'<div class="bar"><i style="width:{(step + 1) / TUTORIAL_STEPS * 100:.0f}%"></i></div>'

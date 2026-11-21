@@ -7,6 +7,23 @@
 
 WebChromeClient 是 Java 的類別,要用 static_proxy 繼承;
 所以 pyproject.toml 的 build_gradle_extra_content 要列出 "trackly.android"。
+
+Android only: adds a few things Toga's WebView doesn't do by itself.
+
+1. Photo picking: a web <input type="file"> (journal photo, avatar) does nothing in an
+   Android WebView by default; the app has to open the system picker and hand the chosen
+   file back to the page.
+2. Back key: the phone's back key taps the on-screen "‹"; on a tab's main page it sends
+   the app to the background instead.
+3. Full screen: hide the status bar and navigation bar and stretch the app next to the
+   camera cutout, with no white strips.
+
+This file talks to Android's Java classes through Chaquopy (the "java" module):
+- static_proxy(JavaClass)  = a Python class that *extends* a Java class. Chaquopy has to
+  generate Java code for it at build time, which is why pyproject.toml lists
+  "trackly.android" in build_gradle_extra_content.
+- dynamic_proxy(Interface) = a Python class that *implements* a Java interface (no build step).
+- cast(Type, obj)          = treat a Java object as a more specific type.
 """
 from android import R
 from android.os import Build
@@ -18,30 +35,39 @@ from java.lang import Runnable
 
 
 class PhotoPicker(static_proxy(WebChromeClient)):
-    """網頁要選檔案時,打開系統的檔案 / 相簿選擇器"""
+    """網頁要選檔案時,打開系統的檔案 / 相簿選擇器
+    When the page wants a file, open the system file / gallery picker."""
 
     def __init__(self, app):
         super().__init__()
         self.app = app
 
+    # @Override(回傳型別, [參數型別...]):告訴 Java 這個方法覆寫了 WebChromeClient 的同名方法
+    # @Override(return type, [argument types...]): tells Java this replaces WebChromeClient's method
     @Override(jboolean, [WebView, ValueCallback, WebChromeClient.FileChooserParams])
     def onShowFileChooser(self, webview, callback, params):
         def done(result_code, data):
             # 一定要回傳(取消也要回 None),不然下次按就打不開了
+            # Always answer (None when cancelled too), or the next tap won't open the picker
             callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result_code, data))
 
         try:
+            # 打開選擇器;使用者選完後 Toga 會呼叫 done
+            # Open the picker; Toga calls done when the user has chosen
             self.app._impl.start_activity(params.createIntent(), on_complete=done)
-        except Exception as e:      # 沒有可用的選擇器
+        except Exception as e:      # 沒有可用的選擇器 / no picker available
             print(f"Trackly: can't open file chooser: {e}")
             callback.onReceiveValue(None)
         return True
 
 
 class BackKey(dynamic_proxy(View.OnKeyListener)):
-    """返回鍵 → 點畫面上的「‹」;沒有的話(在分頁首頁)把 App 縮到背景"""
+    """返回鍵 → 點畫面上的「‹」;沒有的話(在分頁首頁)把 App 縮到背景
+    Back key → tap the on-screen "‹"; if there isn't one (a tab's main page), send the app
+    to the background."""
 
-    # 有返回按鈕就點它並回傳 true
+    # 有返回按鈕就點它並回傳 true(這段是在網頁裡執行的 JavaScript)
+    # If there's a back button, click it and return true (this is JavaScript run inside the page)
     PRESS_BACK = ("(function(){var b=document.querySelector('#view [data-act=back]');"
                   "if(b){b.click();return true}return false})()")
 
@@ -52,13 +78,17 @@ class BackKey(dynamic_proxy(View.OnKeyListener)):
 
     def onKey(self, view, key_code, event):
         if key_code != KeyEvent.KEYCODE_BACK:
-            return False
+            return False                # 不是返回鍵:交給系統 / not the back key: let Android handle it
+        # 按下和放開都會觸發,只在放開時做一次 / fires on press and release; act once, on release
         if event.getAction() == KeyEvent.ACTION_UP:
             self.webview.evaluateJavascript(self.PRESS_BACK, AfterBack(self.app))
-        return True
+        return True                     # 我們處理了 / we handled it
 
 
 class AfterBack(dynamic_proxy(ValueCallback)):
+    """收到 PRESS_BACK 的結果:網頁沒有返回按鈕就把 App 縮到背景
+    Gets PRESS_BACK's result: if the page had no back button, send the app to the background."""
+
     def __init__(self, app):
         super().__init__()
         self.app = app
@@ -70,7 +100,10 @@ class AfterBack(dynamic_proxy(ValueCallback)):
 
 class NoMargins(dynamic_proxy(OnApplyWindowInsetsListener)):
     """Briefcase 的 MainActivity 會把畫面往內縮「狀態列 + 鏡頭挖孔」那麼多;
-    狀態列藏起來後,挖孔那一截還在,就變成上面一條白邊。全螢幕時一律不留邊。"""
+    狀態列藏起來後,挖孔那一截還在,就變成上面一條白邊。全螢幕時一律不留邊。
+    Briefcase's MainActivity shrinks the screen by "status bar + camera cutout" (insets).
+    With the status bar hidden the cutout part is still there and shows as a white strip
+    at the top, so in full screen we always set the margins to zero."""
 
     def onApplyWindowInsets(self, view, insets):
         params = cast(ViewGroup.MarginLayoutParams, view.getLayoutParams())
@@ -80,14 +113,18 @@ class NoMargins(dynamic_proxy(OnApplyWindowInsetsListener)):
 
 
 def fill_screen(app, activity):
-    """讓 App 的畫面延伸到鏡頭挖孔旁邊,並拿掉 Briefcase 留的邊(網頁的 safe-area 會自己避開鏡頭)"""
+    """讓 App 的畫面延伸到鏡頭挖孔旁邊,並拿掉 Briefcase 留的邊(網頁的 safe-area 會自己避開鏡頭)
+    Stretch the app next to the camera cutout and remove Briefcase's margins (the page's
+    CSS safe-area keeps content clear of the camera)."""
     window = activity.getWindow()
-    if Build.VERSION.SDK_INT >= 28:              # Android 9 以上才有挖孔設定
+    if Build.VERSION.SDK_INT >= 28:              # Android 9 以上才有挖孔設定 / cutout setting exists from Android 9
         attrs = window.getAttributes()
         attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         window.setAttributes(attrs)
-    app.no_margins = NoMargins()                 # 留一個參照,避免被回收
+    app.no_margins = NoMargins()                 # 留一個參照,避免被回收 / keep a reference so it isn't garbage-collected
     # 畫面容器(android:id/content)被 Briefcase 往下推了一個狀態列高;它旁邊那條純 View 是狀態列底色
+    # Briefcase pushes the content container (android:id/content) down by the status bar
+    # height; the plain View next to it is the status bar's background colour, so hide it
     content = activity.findViewById(R.id.content)
     parent = cast(ViewGroup, content.getParent())
     for i in range(parent.getChildCount()):
@@ -99,6 +136,9 @@ def fill_screen(app, activity):
 
 
 class Later(dynamic_proxy(Runnable)):
+    """把一個 Python 函式包成 Java 的 Runnable,讓 Android 晚一點再執行
+    Wraps a Python function as a Java Runnable so Android can run it a bit later."""
+
     def __init__(self, fn):
         super().__init__()
         self.fn = fn
@@ -111,39 +151,49 @@ class Later(dynamic_proxy(Runnable)):
 
 
 def fullscreen(app, activity):
-    """藏起上面的狀態列與下面的導覽列,App 填滿整個螢幕(從邊緣滑一下會暫時出現)"""
+    """藏起上面的狀態列與下面的導覽列,App 填滿整個螢幕(從邊緣滑一下會暫時出現)
+    Hide the status bar (top) and navigation bar (bottom) so the app fills the screen
+    (swiping from the edge shows them for a moment)."""
     try:
         window = activity.getWindow()
         decor = window.getDecorView()
         # Toga 放好畫面之後 Briefcase 會再加一次留邊與狀態列底色,所以等這一輪排版做完再拿掉
+        # After Toga places the content, Briefcase adds the margins and status bar colour
+        # again, so wait until this layout pass is done (decor.post) before removing them
         app.fill_later = Later(lambda: fill_screen(app, activity))
         decor.post(app.fill_later)
-        if Build.VERSION.SDK_INT >= 30:          # Android 11 以上的新寫法
+        if Build.VERSION.SDK_INT >= 30:          # Android 11 以上的新寫法 / the newer way, Android 11+
             from android.view import WindowInsets, WindowInsetsController
             window.setDecorFitsSystemWindows(False)
             bars = window.getInsetsController()
             bars.hide(WindowInsets.Type.systemBars())
             bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE)
-        else:                                    # Android 7–10
+        else:                                    # Android 7–10(舊寫法 / the older way)
             decor.setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
-    except Exception as e:                       # 做不到全螢幕也不要讓 App 當掉
+    except Exception as e:                       # 做不到全螢幕也不要讓 App 當掉 / never crash just because full screen failed
         print(f"Trackly: can't go fullscreen: {e}")
 
 
 def setup(app, webview):
+    """phone.py 在 Android 上呼叫這裡,一次把上面的東西全部裝好
+    phone.py calls this on Android to install everything above at once."""
+    # _impl.native = Toga 背後真正的 Android WebView / the real Android WebView behind Toga's
     native = webview._impl.native
     # 照網頁的 <meta viewport> 用手機真正的寬度;不然 WebView 會假裝是 980px 寬的電腦,
     # 畫面變成縮小的「電腦版手機框」。textZoom 固定 100:不讓系統字體大小把版面撐壞
     # (App 自己的設定頁有字體大小)
+    # Use the phone's real width as the page's <meta viewport> asks; otherwise the WebView
+    # pretends to be a 980px-wide computer and the app looks shrunk. textZoom stays 100 so
+    # the system font size can't break the layout (the app has its own font size setting).
     settings = native.getSettings()
     settings.setUseWideViewPort(True)
     settings.setLoadWithOverviewMode(True)
     settings.setTextZoom(100)
     fullscreen(app, app._impl.native)
-    app.photo_picker = PhotoPicker(app)          # 留一個參照,避免被回收
+    app.photo_picker = PhotoPicker(app)          # 留一個參照,避免被回收 / keep a reference so it isn't garbage-collected
     native.setWebChromeClient(app.photo_picker)
     app.back_key = BackKey(app, native)
     native.setOnKeyListener(app.back_key)

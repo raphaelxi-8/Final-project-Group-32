@@ -1,4 +1,5 @@
-"""Journal 分頁:週曆、日記卡片、日記表單、照片、搜尋。"""
+"""Journal 分頁:週曆、日記卡片、日記表單、照片、搜尋。
+Journal tab: week strip, journal cards, the journal form, photos and search."""
 
 import db
 
@@ -8,8 +9,10 @@ from .ui import (IMG, PRESET_TAGS, Form, add_days, esc, fmt_date, fmt_short, for
 
 # ================================================================= JOURNAL
 def journal_card(c, j):
-    """日記清單裡的一張卡片(照片、日期心情、標題、前 80 字、標籤)"""
+    """日記清單裡的一張卡片(照片、日期心情、標題、前 80 字、標籤)
+    One card in the journal list (photo, date and mood, title, first 80 characters, tags)."""
     photo = f'<img class="ph" src="{esc(j["photo_url"])}" alt="">' if j["photo_url"] else ""
+    # 太長就只顯示前 80 字再加 … / if it's long, show only the first 80 characters plus "…"
     body = j["body"] if len(j["body"]) <= 80 else j["body"][:80] + "…"
     tags = (f'<div class="tags">{" &nbsp;·&nbsp; ".join(esc(x) for x in j["tags"])}</div>' if j["tags"] else "")
     mood = c.t("moods").get(j["mood"], j["mood"])
@@ -20,9 +23,12 @@ def journal_card(c, j):
 
 @screen("journal", tab="journal")
 def journal_screen(c, p):
-    """Journal 分頁:這一週的日期列,選到那天的日記"""
+    """Journal 分頁:這一週的日期列,選到那天的日記
+    Journal tab: this week's row of dates, and the entries for the selected day."""
     t, day = c.t, c.jr_day
-    start = add_days(day, -((parse(day).weekday() + 1) % 7))     # this week's Sunday
+    start = add_days(day, -((parse(day).weekday() + 1) % 7))     # 這週的星期日 / this week's Sunday
+    # 有日記的日期(set 查詢很快),有的話日期下面加一個小圓點
+    # Dates that have an entry (a set is fast to check); those get a little dot
     has = {j["date"] for j in c.data["journals"]}
     week = []
     for i in range(7):
@@ -35,6 +41,7 @@ def journal_screen(c, p):
         body = ("".join(journal_card(c, j) for j in entries) +
                 f'<button class="btn primary big j-write" data-act="newJournal">＋&nbsp; {esc(t("write_memory"))}</button>')
     else:
+        # 這天沒有日記:顯示「開始寫日記」/ no entry that day: show "Start writing"
         body = f"""<div style="text-align:center;padding-top:20px">
           <h2 style="font:700 26px var(--font);margin:16px 0 22px">{esc(t("fresh_page"))}</h2>
           <img src="{IMG}sample-photo.png" alt="" style="width:141px;height:125px;object-fit:cover;border-radius:16px;margin:0 auto 26px">
@@ -50,7 +57,8 @@ def journal_screen(c, p):
 
 
 def draft_photo(d):
-    """表單上要顯示的照片:新選的預覽 > 原本的照片(除非要移除)"""
+    """表單上要顯示的照片:新選的預覽 > 原本的照片(除非要移除)
+    The photo the form shows: a just-picked preview > the saved photo (unless it's being removed)."""
     if d.get("preview"):
         return d["preview"]
     if d.get("photoUrl") and not d.get("removePhoto"):
@@ -60,9 +68,11 @@ def draft_photo(d):
 
 @screen("journalForm", tab="journal", form=True)
 def journal_form(c, p):
-    """寫 / 編輯日記的表單(日期、心情、標題、內容、照片、標籤)"""
+    """寫 / 編輯日記的表單(日期、心情、標題、內容、照片、標籤)
+    The write / edit journal form (date, mood, title, text, photo, tags)."""
     t, d = c.t, c.draft
     chosen = list(d.get("tags") or [])
+    # 預設標籤 + 使用者自己加的(不重複)/ preset tags + the user's own (no repeats)
     all_tags = PRESET_TAGS + [x for x in chosen if x not in PRESET_TAGS]
     moods = "".join(f'<button data-act="jMood" data-arg="{m}" aria-pressed="{pressed(d.get("mood") == m)}">'
                     f'{esc(t("moods")[m])}</button>' for m in db.MOODS)
@@ -87,41 +97,54 @@ def journal_form(c, p):
 class JournalForm(Form):
     """日記表單:草稿、照片(新照片 / 移除 / 保留)、存檔、存完回到 Journal 分頁的那一天。
     草稿裡 photoUrl / preview / removePhoto 是給畫面用的;新選的照片由 app.js 在存檔時放進 photo_data。
-    注意:"photo" 是封面表情(資料庫的歷史命名),不是照片。"""
+    注意:"photo" 是封面表情(資料庫的歷史命名),不是照片。
+
+    Journal form: draft, photo (new / remove / keep), save, then back to that day in Journal.
+    In the draft, photoUrl / preview / removePhoto are only for the screen; a newly picked
+    photo is added as photo_data by app.js when saving.
+    Careful: "photo" is the cover emoji (an old database name), not the photo."""
     kind, tab, records = "journal", "journal", "journals"
     fields = ("date", "mood", "title", "body", "tags", "photo")
 
     def draft(self, c, record):
+        """表單一開始的內容 / Starting form values."""
         if record:
             return {"date": record["date"], "mood": record["mood"] if record["mood"] in db.MOODS else "happy",
                     "title": record["title"], "body": record["body"], "tags": list(record["tags"]),
                     "photo": record["photo"], "photoUrl": record["photo_url"], "preview": "", "removePhoto": False}
         # 新日記:從 Journal 分頁開的用那天,其他地方開的用今天
+        # New entry: opened from the Journal tab → that day; from anywhere else → today
         day = c.jr_day if c.ui.get("from") == "journal" else c.day
         return {"date": day, "mood": c.mood or "happy", "title": "", "body": "", "tags": [], "photo": "",
                 "photoUrl": "", "preview": "", "removePhoto": False}
 
     def payload(self, c, draft):
+        """要存的欄位,再加上照片要怎麼處理 / The fields to save, plus what to do with the photo."""
+        # {**draft, "photo": ...} = 複製 draft,但把 "photo" 換掉 / copy draft but replace "photo"
         data = super().payload(c, {**draft, "photo": draft.get("photo") or ""})
-        if draft.get("photo_data"):              # 新選的照片(優先)
+        if draft.get("photo_data"):              # 新選的照片(優先)/ a newly picked photo (wins)
             data["photo_data"] = draft["photo_data"]
-        elif draft.get("removePhoto"):           # 按了「移除照片」
+        elif draft.get("removePhoto"):           # 按了「移除照片」/ "Remove photo" was pressed
             data["remove_photo"] = True
-        return data                              # 都沒有:保留原本的照片
+        return data                              # 都沒有:保留原本的照片 / neither: keep the old photo
 
     def save(self, item_id, payload):
+        """有 id 就更新,沒有就新增 / Update if there's an id, otherwise add."""
         return db.update_journal(item_id, payload) if item_id else db.add_journal(payload)
 
     def delete(self, item_id):
         db.delete_journal(item_id)
 
     def after_save(self, c, item_id, saved):
+        """回到 Journal 分頁的那一天 / Back to that day on the Journal tab."""
         return next_step(self.tab, "journal_saved_toast", ui={"jr": {"day": saved["date"]}})
 
 
 @screen("photos", tab="journal")
 def photos(c, p):
-    """幫日記選照片的畫面"""
+    """幫日記選照片的畫面 / The screen for picking a journal photo.
+    The real <input type="file"> is invisible (opacity:0) and stretched over the button,
+    so tapping the button opens the phone's photo picker."""
     t = c.t
     src = draft_photo(c.draft)
     preview = f'<img class="photo-big" src="{esc(src)}" alt="">' if src else '<div class="photo-big"></div>'
@@ -135,8 +158,9 @@ def photos(c, p):
 
 @screen("journalDetail", tab="journal")
 def journal_detail(c, p):
-    """一篇日記的完整內容"""
+    """一篇日記的完整內容 / One journal entry in full."""
     t = c.t
+    # next(..., None):找第一個符合的,沒有就 None / next(..., None): the first match, or None
     j = next((x for x in c.data["journals"] if x["id"] == p.get("id")), None)
     if j is None:
         return state_screen(t("no_journal_day"), "", primary(t("continue"), "tab", "journal"))
@@ -152,7 +176,9 @@ def journal_detail(c, p):
 
 @screen("searchResults")
 def search_results(c, p=None):
-    """搜尋結果(打字時只更新這一塊);比對標題、內容、標籤與心情"""
+    """搜尋結果(打字時只更新這一塊);比對標題、內容、標籤與心情
+    Search results (only this part refreshes while typing); matches title, text, tags and mood.
+    Everything is lower-cased so the search ignores upper/lower case."""
     query = c.search.strip().lower()
     if not query:
         return ""
@@ -166,7 +192,7 @@ def search_results(c, p=None):
 
 @screen("search", tab="journal")
 def search(c, p):
-    """日記搜尋畫面"""
+    """日記搜尋畫面 / The journal search screen."""
     t = c.t
     return (f'<div class="screen">{title_row(t("search_title"), t.lang == "zh")}'
             f'<input class="box" style="margin-top:20px;background:var(--soft)" id="search-input" '

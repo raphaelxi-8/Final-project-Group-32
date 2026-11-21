@@ -1,16 +1,30 @@
 """Trackly 介面文字(繁體中文 / English)。
+Trackly screen text (Traditional Chinese / English).
 
 "zh" 的文字與 Figma 設計稿一致;"en" 是英文版。
 底部導覽列在兩種語言都保留英文標籤(設計稿的註記)。
 值可以是字串、清單、字典,或需要參數的函式(例如 notif_on("20:00"))。
+The "zh" text matches the Figma design; "en" is the English version.
+The bottom tab bar keeps English labels in both languages (noted in the design).
+A value can be a string, list, dict, or a function that takes arguments
+(e.g. notif_on("20:00")).
 
-怎麼用:
+怎麼用 / How to use it:
 - 畫面用 Translator:t = Translator("zh");t("today_mood") → "今日心情"
+  Screens use a Translator: t = Translator("en"); t("today_mood") → "Today's mood"
 - 找不到的 key 原樣回傳,所以 t("Food")、使用者自訂的類別名稱都可以直接丟進去
+  An unknown key comes back unchanged, so t("Food") or a user's own category name just works
 - ZH 是主表;EN 先複製 ZH,再覆蓋要翻成英文的部分(沒覆蓋的就沿用 ZH)
+  ZH is the main table; EN starts as a copy of ZH and overrides what needs English
+  (anything not overridden stays as in ZH)
 - 後端的錯誤訊息是英文,translate_error() 在中文介面時把它翻成中文
+  Backend error messages are English; translate_error() turns them into Chinese for the zh UI
+
+新增文字:在 ZH 加一個 key,需要的話在 EN 也加上英文。
+Adding text: add a key to ZH, and to EN as well if the English differs.
 """
 
+# 中文(主表)/ Chinese (the main table)
 ZH = {
     "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
     "week_letters": ["S", "M", "T", "W", "T", "F", "S"],
@@ -174,7 +188,7 @@ ZH = {
     "error_back": "返回修正",
     "conn_error": "連不上 Trackly",
     "retry": "重新連線",
-    # ---- 第一次開啟:輸入名字 ----
+    # ---- 第一次開啟:輸入名字 / first launch: type your name ----
     "name_title": "嗨！該怎麼稱呼你？",
     "name_sub": "取一個你喜歡的名字，Trackly 會這樣叫你。",
     "name_ph": "輸入你的名字",
@@ -207,7 +221,7 @@ ZH = {
                        "記下一筆花費", "查看一週的花費", "寫下一篇日記", "一鍵切換深色模式"],
     "start_my_day": "開始我的小日子",
     "watch_again": "再看一次教學",
-    # ---- 提示泡泡
+    # ---- 提示泡泡 / toast messages
     "task_added": "已新增任務",
     "task_updated": "已更新任務",
     "expense_added": "已新增支出 ${amount}",
@@ -261,11 +275,14 @@ ZH = {
 
 
 def _ordinal(n):
-    """英文序數:1st、2nd、3rd、11th…"""
+    """英文序數:1st、2nd、3rd、11th…
+    English ordinals: 1st, 2nd, 3rd, 11th…
+    11–20 always end in "th"; otherwise the last digit decides (1→st, 2→nd, 3→rd, rest→th)."""
     return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
 # 英文版:先複製中文表,再覆蓋需要翻譯的文字
+# English version: copy the Chinese table, then override the text that needs translating
 EN = dict(ZH)
 EN.update({
     "today_mood": "Today's mood",
@@ -456,6 +473,8 @@ EN.update({
 LANGS = {"zh": ZH, "en": EN}
 
 # 後端驗證訊息(英文)的中文版;畫面上的「再檢查一下吧」會顯示這些文字
+# Chinese versions of the backend's (English) error messages; shown in the
+# "Let's check again" box. Add one here whenever db.py gets a new message.
 ERRORS_ZH = {
     "Amount must be a number": "金額必須是數字。",
     "Amount must be greater than 0": "金額必須大於 0。",
@@ -479,33 +498,48 @@ ERRORS_ZH = {
     "Please choose a photo": "請選一張照片。",
     "Amount is too large (max 999,999,999)": "金額太大了（最多 999,999,999）。",
 }
+# 欄位名稱的中文,給 "X is required" / "X is too long" 這種有欄位名的訊息用
+# Chinese field names, for messages that contain a field name like "X is required"
 FIELDS_ZH = {"Title": "標題", "Task name": "任務名稱", "Category": "類別", "Note": "備註",
              "Your thoughts": "日記內容", "Nickname": "暱稱", "Tag": "標籤", "Cover emoji": "封面表情"}
 
 
 def translate_error(message, lang):
-    """把後端的英文錯誤訊息翻成中文(英文介面就原樣顯示)"""
+    """把後端的英文錯誤訊息翻成中文(英文介面就原樣顯示)
+    Turn a backend English error into Chinese (the English UI shows it unchanged)."""
     message = str(message)
     if lang != "zh":
         return message
+    # 1. 整句都在表裡 / 1. the whole sentence is in the table
     if message in ERRORS_ZH:
         return ERRORS_ZH[message]
+    # 2. 有欄位名的訊息:換掉欄位名再組成中文句子
+    # 2. a message with a field name: swap the field name and build the Chinese sentence
     for field, zh in FIELDS_ZH.items():
         if message == f"{field} is required":
             return f"{zh}不能空白。"
         prefix = f"{field} is too long (max "
         if message.startswith(prefix) and message.endswith(" characters)"):
+            # 中間那段就是數字,例如 "Title is too long (max 60 characters)" → "60"
+            # The middle part is the number, e.g. "Title is too long (max 60 characters)" → "60"
             return f"{zh}太長了（最多 {message[len(prefix):-len(' characters)')]} 字）。"
+    # 3. 不認得就原樣顯示 / 3. unknown: show it as-is
     return message
 
 
 class Translator:
-    """t("key") 取得文字;沒有這個 key 時原樣回傳(例如使用者自訂的類別名稱)。"""
+    """t("key") 取得文字;沒有這個 key 時原樣回傳(例如使用者自訂的類別名稱)。
+    t("key") gives the text; an unknown key comes back unchanged (e.g. a custom category name)."""
 
     def __init__(self, lang):
+        # 不認得的語言就用中文 / unknown language → Chinese
         self.lang = lang if lang in LANGS else "zh"
         self.table = LANGS[self.lang]
 
+    # __call__ 讓物件可以像函式一樣用:t("key") / __call__ lets the object be used like a function: t("key")
     def __call__(self, key, *args):
         value = self.table.get(key, key)
+        # 值是函式(lambda)的話,把參數傳進去,例如 t("hello", "Amy") → "Hi, Amy!"
+        # If the value is a function (lambda), call it with the arguments,
+        # e.g. t("hello", "Amy") → "Hi, Amy!"
         return value(*args) if callable(value) else value

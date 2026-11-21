@@ -1,16 +1,34 @@
-/* Trackly on the phone: a thin helper. The screens themselves are drawn in Python
- * (views.py, via POST /ui/render). This file only remembers where you are, sends taps
+/* Trackly 手機端的小幫手。畫面本身由 Python 畫(views/,透過 POST /ui/render)。
+ * 這個檔案只負責:記住你在哪個畫面、把點擊與表單內容送給後端、顯示「已儲存」小提示、跑新手教學。
+ *
+ * Trackly on the phone: a thin helper. The screens themselves are drawn in Python
+ * (views/, via POST /ui/render). This file only remembers where you are, sends taps
  * and form input to the backend, shows the little "saved" bubble, and runs the tutorial.
+ *
+ * 整個檔案包在 (function () { ... })() 裡,變數才不會跑到全域。
+ * The whole file is wrapped in (function () { ... })() so its variables stay private.
  */
 (function () {
   "use strict";
+  // API = api.js 裡的函式(讀寫資料)/ the data functions from api.js
+  // $("#id") = 找畫面上的一個元素 / find one element on the page
   const API = window.TracklyAPI;
   const $ = (s, r = document) => r.querySelector(s);
   const view = $("#view");
   const scroller = $("#scroller");
+  // 照片上限 8 MB(和 db.py 一樣)/ photo limit 8 MB (same as db.py)
   const MAX_PHOTO = 8 * 1024 * 1024;
 
   const today = API.today();
+  // state = App 目前的狀態(在哪個畫面、篩選、正在填的表單)
+  // state = where the app is right now (which screen, filters, the form being filled in)
+  //   stack:  畫面堆疊,最上面那個就是目前畫面;「返回」= 拿掉最上面 / screen stack; the top is the
+  //           current screen and "back" removes it
+  //   ui:     每個分頁的篩選狀態,每次都送給 Python / each tab's filters, sent to Python every time
+  //   draft:  正在填的表單內容 / the form being filled in
+  //   file:   剛選的照片(還沒上傳)/ a just-picked photo (not uploaded yet)
+  //   dirty:  表單有沒有改過(離開時要不要問)/ was the form changed (ask before leaving?)
+  //   tut:    教學在第幾步,null = 沒在教學 / tutorial step, null = no tutorial
   const state = {
     stack: [{ name: "home", params: {} }],
     ui: {
@@ -24,9 +42,12 @@
     tut: null, strings: {}, lastScreen: null,
   };
   const ui = state.ui;
+  // 目前的畫面 = 堆疊最上面 / the current screen = top of the stack
   const top = () => state.stack[state.stack.length - 1];
 
-  // ---------- talking to Python ----------
+  // ---------- 和 Python 溝通 / talking to Python ----------
+  // 送 JSON 給 Python,回傳 Python 的 JSON;失敗就丟出 ApiError
+  // Send JSON to Python and return its JSON reply; throw an ApiError on failure
   async function post(url, data) {
     let res;
     try {
@@ -38,8 +59,12 @@
     if (!res.ok) throw new API.ApiError(json.error || `Error ${res.status}`, res.status);
     return json;
   }
+  // 請 Python 畫某個畫面(回傳 HTML 與設定)/ ask Python to draw a screen (returns HTML + settings)
   const renderOn = (screen, params) => post("/ui/render", { screen, params, ui, draft: state.draft });
 
+  // 重畫目前的畫面:請 Python 畫好,放進 #view,再更新主題、底部分頁等
+  // Redraw the current screen: get the HTML from Python, put it in #view, then update
+  // the theme, highlighted bottom tab, etc. Almost every button ends by calling this.
   async function render() {
     const { name, params } = top();
     let r;
@@ -55,6 +80,8 @@
     state.strings = r.strings;
     state.isForm = r.form;
     view.innerHTML = r.html;
+    // 換到不同畫面才捲回最上面;同一個畫面重畫時保留捲動位置
+    // Scroll to the top only on a different screen; a redraw of the same one keeps its scroll
     const key = name + JSON.stringify(params || {});
     if (key !== state.lastScreen) { scroller.scrollTop = 0; state.lastScreen = key; }
     document.querySelectorAll("#tabs [data-tab]").forEach((b) =>
@@ -63,13 +90,14 @@
     await showTutorial();
     return r;
   }
+  // 連不到 Python 時顯示的畫面 / shown when Python can't be reached
   function showOffline() {
     view.innerHTML = `<div class="screen state"><img class="panda" src="/static/img/panda-small.png" alt="">
       <h2>${state.strings.conn_error || "Can't reach Trackly"}</h2><p>python app.py</p>
       <button class="btn primary center" data-act="retry">↻</button></div>`;
   }
 
-  // the little bubble at the top ("✓ 已新增任務")
+  // 頂端的小提示("✓ 已新增任務")/ the little bubble at the top ("✓ Task added")
   let toastTimer;
   function toast(key, vars = {}) {
     const el = $("#toast");
@@ -77,12 +105,14 @@
     Object.entries(vars).forEach(([k, v]) => (text = text.replace(`{${k}}`, v)));
     el.innerHTML = `<span class="tick">✓</span>${text.replace(/[<>&]/g, "")}`;
     el.hidden = false;
+    // 讀 offsetWidth 讓瀏覽器「重來一次」,動畫才會重新播放
+    // Reading offsetWidth forces the browser to restart the animation
     el.classList.remove("show"); void el.offsetWidth; el.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.classList.remove("show"); setTimeout(() => (el.hidden = true), 250); }, 2200);
   }
 
-  /** Save something; if the backend says no, show the design's "check again" screen. */
+  // 存檔;Python 說不行就顯示「再檢查一下吧」/ save; if Python says no, show "check again"
   async function save(fn) {
     try {
       return await fn();
@@ -92,17 +122,24 @@
     }
   }
 
-  // ---------- navigation ----------
+  // ---------- 換畫面 / navigation ----------
+  // go:開一個新畫面(疊在上面)/ open a new screen on top of the stack
+  // setRoot:換分頁,清空堆疊 / switch tab and clear the stack
+  // clearForm:忘掉正在填的表單 / forget the form being filled in
   function go(name, params = {}) { state.stack.push({ name, params }); return render(); }
   function setRoot(name) { state.stack = [{ name, params: {} }]; clearForm(); }
   function clearForm() { forgetPreview(); state.draft = null; state.file = null; state.dirty = false; }
+  // 表單改過還沒存就要離開 → 先問「離開編輯畫面?」(教學中不問)
+  // Leaving a changed, unsaved form → ask "Leave this screen?" first (not during the tutorial)
   function guard(proceed, force) {
     if (!force && state.isForm && state.dirty && state.tut === null) {
       return modal("leave", () => { state.dirty = false; proceed(); });
     }
     proceed();
   }
+  // 點底部分頁 / tap a bottom tab
   function tabTo(tab, force = false) { guard(() => { setRoot(tab); render(); }, force); }
+  // 返回上一個畫面 / go back one screen
   function back(force = false) {
     guard(() => {
       const wasForm = state.isForm;
@@ -111,6 +148,8 @@
       render();
     }, force);
   }
+  // 確認視窗:按「確認」才執行 onOk;按取消或背景就關掉
+  // Confirm pop-up: onOk runs only on "confirm"; cancel or tapping outside closes it
   async function modal(kind, onOk) {
     const root = $("#modal-root");
     root.innerHTML = (await renderOn("modal", { kind })).html;
@@ -121,6 +160,8 @@
       if (b && b.dataset.m === "ok") onOk();
     };
   }
+  // 開表單:先向 Python 要表單一開始的內容(新增 = 預設值,編輯 = 那筆紀錄)
+  // Open a form: ask Python for the starting values (new = defaults, edit = that record)
   async function openForm(kind, screen, id) {
     const now = new Date();
     const extra = { now: `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`, from: top().name };
@@ -128,6 +169,8 @@
     state.file = null; state.dirty = false;
     return go(screen, id ? { id: +id } : {});
   }
+  // 存檔 / 刪除:Python(views/ 裡的表單模組)做事,回傳 {root, ui, toast}
+  // = 回到哪個分頁(null = 留在原地)、ui 要改什麼、顯示哪個提示。
   // Saving / deleting a record: Python (the form module in views/) does the work and replies
   // {root, ui, toast} = which tab to go back to (null = stay), ui changes, which bubble to show.
   async function follow(r) {
@@ -136,15 +179,22 @@
     await render();
     toast(...r.toast);
   }
+  // extra:只有瀏覽器才拿得到、要加進草稿的東西(新選的照片,轉成 photo_data)
   // extra: things only the browser can add to the draft (a newly picked photo, read as photo_data)
   const submit = async (kind, extra = {}) =>
     follow(await save(() => post("/ui/submit", { kind, id: top().params.id ?? null, draft: { ...state.draft, ...extra }, ui })));
+  // 刪除前先問;where = "page"(從那筆的頁面刪)或 "row"(從列表刪)
+  // Ask before deleting; where = "page" (from the record's page) or "row" (from a list)
   const DELETE_MODAL = { expense: "deleteExpense", task: "deleteTask", journal: "deleteJournal" };
   const remove = (kind, id, where) => modal(DELETE_MODAL[kind], () =>
     save(() => post("/ui/delete", { kind, id: +id, where })).then(follow).catch(() => {}));
+  // 讀目前存好的設定 / read the currently saved settings
   const settingsNow = async () => (await API.loadAll(ui.day)).settings;
 
-  // ---------- what each button does ----------
+  // ---------- 每個按鈕做什麼 / what each button does ----------
+  // 每個 data-act="名字" 的按鈕被點時,執行這裡同名的函式,data-arg 是參數
+  // When a button with data-act="name" is tapped, the function with that name here runs,
+  // with data-arg as its argument. Each one changes state and/or saves, then redraws.
   const ACTIONS = {
     back: () => back(),
     tab: (t) => tabTo(t),
@@ -153,10 +203,13 @@
 
     // home
     mood: async (m) => { await API.setMood(ui.day, m); render(); },
+    // 每點一次換下一個:日 → 週 → 月 → 年 → 日 / each tap moves on: day → week → month → year → day
     homePeriod: () => {
       const order = ["day", "week", "month", "year"];
       ui.homePeriod = order[(order.indexOf(ui.homePeriod) + 1) % 4]; render();
     },
+    // 首頁的「更換」照片:開那篇日記的表單,直接到選照片畫面
+    // Home's "Change" photo: open that journal entry's form and jump to the photo screen
     changePhoto: async (id) => {
       await openForm("journal", "journalForm", id || null);
       go("photos");
@@ -166,12 +219,14 @@
       ui.cal = { month: base.slice(0, 7), sel: base };
       go("calendar", { kind });
     },
+    // 上 / 下個月;new Date 會自動處理跨年 / previous / next month; new Date handles year changes
     calMonth: (n) => {
       const [y, m] = ui.cal.month.split("-").map(Number);
       const d = new Date(y, m - 1 + +n, 1);
       ui.cal.month = API.today(d).slice(0, 7); render();
     },
     calPick: (ds) => { ui.cal.sel = ds; render(); },
+    // 從日曆跳到那天的 Expense 或 Journal / jump from the calendar to that day in Expense or Journal
     calOpen: (kind) => {
       if (kind === "expense") { ui.ex.refDay = ui.cal.sel; ui.ex.period = "day"; tabTo("expense"); }
       else { ui.jr.day = ui.cal.sel; tabTo("journal"); }
@@ -181,6 +236,7 @@
     toggleTask: async (id) => { await API.toggleTask(+id); render(); },
     clCat: (c) => { ui.cl.cat = c; render(); },
     clToggleDone: () => { ui.cl.showDone = !ui.cl.showDone; render(); },
+    // 前一天 / 後一天 / previous / next day
     clDay: (n) => {
       const [y, m, d] = ui.cl.date.split("-").map(Number);
       ui.cl.date = API.today(new Date(y, m - 1, d + +n)); render();
@@ -191,6 +247,7 @@
     deleteTask: () => remove("task", top().params.id, "page"),
     deleteTaskRow: (id) => remove("task", id, "row"),
     pick: (kind) => go("pick", { kind }),
+    // 選好類別:寫進草稿,回到表單 / category chosen: put it in the draft, back to the form
     pickValue: (v) => { state.draft.category = v; state.dirty = true; state.stack.pop(); render(); },
 
     // expense
@@ -209,6 +266,8 @@
       state.stack.pop(); await render(); toast("saved");
     },
     clearBudget: async () => { await API.setSettings({ monthly_budget: 0 }); state.stack.pop(); await render(); toast("saved"); },
+    // 新增自訂類別:讀目前的清單,加上新的再存回去
+    // Add a custom category: read the current list, add the new one, save it back
     addCategory: async () => {
       const name = $("#category-input").value.trim();
       if (!name) return;
@@ -229,6 +288,7 @@
     editJournal: (id) => openForm("journal", "journalForm", id),
     openJournal: (id) => go("journalDetail", { id: +id }),
     jMood: (m) => { state.draft.mood = m; state.dirty = true; render(); },
+    // 點標籤:有就拿掉,沒有就加上 / tap a tag: remove it if chosen, add it if not
     jTag: (tag) => {
       const tags = state.draft.tags;
       state.draft.tags = tags.includes(tag) ? tags.filter((x) => x !== tag) : [...tags, tag];
@@ -239,12 +299,15 @@
       if (v && !state.draft.tags.includes(v)) { state.draft.tags.push(v); state.dirty = true; }
       render();
     },
+    // 移除照片:原本有存照片才需要告訴 Python 刪掉(removePhoto)
+    // Remove photo: only a saved photo needs Python to delete it (removePhoto)
     removePhoto: () => {
       const d = state.draft;
       forgetPreview();
       d.preview = ""; d.removePhoto = !!d.photoUrl; state.file = null; state.dirty = true;
       state.stack.pop(); render();
     },
+    // 有新選的照片就轉成 data URL 一起送 / a newly picked photo is sent along as a data URL
     saveJournal: async () =>
       submit("journal", state.file ? { photo_data: await API.fileToDataURL(state.file) } : {}),
     deleteJournal: (id) => remove("journal", id, "page"),
@@ -255,6 +318,7 @@
     openAbout: () => go("about"),
     openFont: () => go("fontSize"),
     openTheme: () => go("theme"),
+    // 淺色 ↔ 深色 / light ↔ dark
     toggleTheme: async () => {
       const dark = document.documentElement.dataset.theme === "dark";
       await API.setSettings({ theme: dark ? "light" : "dark" }); render();
@@ -269,8 +333,10 @@
       await save(() => API.setSettings(body));
       clearForm(); state.stack.pop(); await render(); toast("saved");
     },
+    // 刪除所有資料後,像第一次開啟一樣重新輸入名字 / after deleting everything, ask for a name like on first launch
     deleteAll: () => modal("deleteAll", async () => { await API.resetAll(); clearForm(); toast("deleted"); askName(); }),
     setupAvatar: (a) => { state.draft.avatar = a; render(); },
+    // 第一次開啟存好名字後:沒看過教學就去歡迎畫面 / after the first-launch name: welcome screen if the tutorial wasn't done
     saveName: async () => {
       const body = await profilePayload();
       const saved = await save(() => API.setSettings(body));
@@ -284,21 +350,28 @@
     finishTutorialDone: () => { setRoot("home"); render(); },
   };
 
-  /** Name + avatar; a newly picked photo is sent as avatar_data (Python saves it). */
+  /** 名字 + 頭像;新選的照片用 avatar_data 送出(Python 存檔)
+   *  Name + avatar; a newly picked photo is sent as avatar_data (Python saves it). */
   async function profilePayload() {
     const d = state.draft, body = { name: d.name };
     if (d.avatar === "custom" && state.file) body.avatar_data = await API.fileToDataURL(state.file);
     else if (d.avatar !== "custom" || !d.preview) body.avatar = d.avatar;
     return body;
   }
+  // 釋放照片預覽佔用的記憶體 / free the memory used by the photo preview
   function forgetPreview() {
     if (state.draft && state.draft.preview) URL.revokeObjectURL(state.draft.preview);
   }
 
-  // ---------- events ----------
+  // ---------- 事件(點擊、打字、選檔案)/ events (taps, typing, file picks) ----------
+  // 整個頁面只有一個點擊處理:找到被點的 data-act 按鈕,執行 ACTIONS 裡的函式
+  // One click handler for the whole page ("event delegation"): find the tapped
+  // data-act button and run its ACTIONS function. This works even for HTML that
+  // Python sends later, because the listener sits on the document.
   document.addEventListener("click", (ev) => {
     const tabBtn = ev.target.closest("#tabs [data-tab]");
     if (tabBtn) {
+      // 教學中或還沒輸入名字時,底部分頁不能點 / bottom tabs are locked during the tutorial or the name screen
       const onNameScreen = state.stack.some((s) => s.name === "nameSetup");
       if (state.tut === null && !onNameScreen) tabTo(tabBtn.dataset.tab);
       return;
@@ -309,8 +382,10 @@
     ev.stopPropagation();
     const name = el.dataset.act, fn = ACTIONS[name];
     if (!fn) return;
+    // 做完後告訴教學「這個動作做了」/ afterwards, tell the tutorial which action happened
     Promise.resolve(fn(el.dataset.arg)).then(() => tutAfter(name)).catch(() => {});
   });
+  // 在輸入框按 Enter = 按旁邊的按鈕 / Enter in an input = press the button next to it
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter") return;
     if (ev.target.matches("[role=link][data-act]")) ev.target.click();
@@ -318,10 +393,13 @@
     if (ev.target.id === "category-input") ACTIONS.addCategory().catch(() => {});
     if (ev.target.id === "budget-input") ACTIONS.saveBudget().catch(() => {});
   });
+  // 打字時:data-bind="欄位" 的輸入框內容即時寫進草稿
+  // While typing: inputs with data-bind="field" are copied into the draft right away
   view.addEventListener("input", (ev) => {
     const field = ev.target.dataset.bind;
     if (field && state.draft) { state.draft[field] = ev.target.value; state.dirty = true; }
   });
+  // 選了日期 / 時間 / 照片(data-change="...")/ a date, time or photo was chosen (data-change="...")
   view.addEventListener("change", async (ev) => {
     const what = ev.target.dataset.change;
     if (what === "clDate" && ev.target.value) { ui.cl.date = ev.target.value; render(); }
@@ -333,9 +411,10 @@
       if (!file) return;
       if (file.size > MAX_PHOTO) return toast("photo_too_large");
       forgetPreview();
+      // createObjectURL:不用上傳就能先在畫面上預覽照片 / preview the photo without uploading it yet
       Object.assign(state.draft, { avatar: "custom", preview: URL.createObjectURL(file) });
       state.file = file; state.dirty = true;
-      if (top().name === "avatars") state.stack.pop();     // back to the profile with the new photo
+      if (top().name === "avatars") state.stack.pop();     // 帶著新照片回到個人資料 / back to the profile with the new photo
       return render();
     }
     if (what === "photoFile") {
@@ -348,6 +427,8 @@
       render();
     }
   });
+  // 搜尋:停止打字 0.2 秒後才請 Python 找,只更新結果那一塊
+  // Search: wait until typing pauses for 0.2 s, then ask Python and refresh only the results
   let searchTimer;
   function bindSearch() {
     const input = $("#search-input");
@@ -360,8 +441,11 @@
     });
   }
 
-  // ---------- tutorial: 8 steps; each moves on by itself once you do it ----------
-  // screen: where the step happens · target: what gets the outline · wait: the action that completes it
+  // ---------- 新手教學 / tutorial ----------
+  // 教學 8 步;做了那一步的動作就自動到下一步
+  // The 8 tutorial steps; doing a step's action moves on by itself
+  // screen:在哪個畫面 / where the step happens · target:要框起來的東西 / what gets the outline
+  // wait:完成這步的動作名 / the ACTIONS name that completes it
   const TUT = [
     { screen: "home", target: ".mood-row", wait: "mood" },
     { screen: "tasks", target: "[data-act=newTask]", wait: "newTask" },
@@ -372,6 +456,7 @@
     { screen: "journal", target: "[data-act=newJournal]", wait: "saveJournal" },
     { screen: "settings", target: ".theme-row .switch", wait: "toggleTheme" },
   ];
+  // 切到第 i 步的畫面 / go to step i's screen
   async function openStep(i) {
     const step = TUT[i];
     if (top().name === step.screen) return render();
@@ -380,15 +465,17 @@
     return render();
   }
   async function tutGo(i) { state.tut = i; await openStep(i); }
-  /** Called after every button: if it was the step's action, go to the next step. */
+  /** 每個按鈕做完都會呼叫:是這一步要的動作就進到下一步
+   *  Called after every button: if it was the step's action, go to the next step. */
   async function tutAfter(actName) {
     if (state.tut === null || TUT[state.tut].wait !== actName) return;
     if (state.tut === TUT.length - 1) return endTutorial(true);
     state.tut += 1;
-    // stay on screens the action itself opened (e.g. the new-task form)
+    // 動作自己開的畫面(例如新增任務表單)就留著 / stay on screens the action itself opened (e.g. the new-task form)
     if (state.isForm && TUT[state.tut].screen !== top().name) return showTutorial();
     await openStep(state.tut);
   }
+  // 把目標框起來,並顯示教學卡片 / outline the target and show the tutorial card
   async function showTutorial() {
     const box = $("#tutorial");
     if (state.tut === null) { box.hidden = true; return; }
@@ -398,6 +485,7 @@
     box.innerHTML = (await renderOn("tutorial", { step: state.tut })).html;
     box.hidden = false;
   }
+  // 結束教學(completed = 做完 / 略過),記住已經看過 / end the tutorial (completed or skipped) and remember it
   async function endTutorial(completed) {
     state.tut = null;
     $("#tutorial").hidden = true;
@@ -405,6 +493,7 @@
     setRoot(completed ? "tutorialDone" : "home");
     render();
   }
+  // 教學卡片上的按鈕:返回 / 提示 / 略過 / 繼續 / buttons on the card: back / hint / skip / next
   $("#tutorial").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-tut]");
     if (!b) return;
@@ -418,19 +507,24 @@
     }
   });
 
-  // ---------- start ----------
+  // ---------- 開始 / start ----------
+  // 載入畫面(熊貓 + 進度條)顯示 ms 毫秒 / show the loading screen for ms milliseconds
   function showLoading(ms) {
     const el = $("#loading");
     el.hidden = false;
     return new Promise((r) => setTimeout(() => { el.hidden = true; r(); }, ms));
   }
-  /** First launch (or after deleting all data): pick your own name before anything else. */
+  /** 第一次開啟(或刪除所有資料後):先輸入自己的名字
+   *  First launch (or after deleting all data): pick your own name before anything else. */
   async function askName() {
     state.draft = await post("/ui/draft", { kind: "profile", ui });
     state.file = null; state.dirty = false;
     state.stack = [{ name: "nameSetup", params: {} }];
     return render();
   }
+  // App 開啟:畫首頁;第一次用就先輸入名字,沒看過教學就去歡迎畫面
+  // App start: draw Home; first use → ask for a name; tutorial not done → welcome screen
+  // The loading screen stays at least 0.9 s so it doesn't just flash
   async function start() {
     const minWait = new Promise((r) => setTimeout(r, 900));
     const r = await render();

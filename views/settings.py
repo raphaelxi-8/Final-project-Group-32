@@ -1,4 +1,5 @@
-"""Settings 分頁:個人資料、主題、字體、語言、提醒、資料管理。"""
+"""Settings 分頁:個人資料、主題、字體、語言、提醒、資料管理。
+Settings tab: profile, theme, font size, language, reminders, data."""
 
 import db
 
@@ -9,15 +10,19 @@ from .ui import (IMG, avatar_choices, avatar_src, draft_avatar, esc, nl, pressed
 # ================================================================= SETTINGS
 @screen("settings", tab="settings")
 def settings_screen(c, p):
-    """Settings 分頁:個人資料、偏好設定、記帳設定、資料管理"""
+    """Settings 分頁:個人資料、偏好設定、記帳設定、資料管理
+    Settings tab: profile, preferences, money settings, data."""
     t, s = c.t, c.settings
 
     def row(act, icon, label, value="", arg=None):
+        """設定清單的一列:圖示、名稱、目前的值、›
+        One settings row: icon, name, current value, ›"""
         val = f'<span class="val">{esc(value)}</span>' if value else ""
         arg_attr = f' data-arg="{arg}"' if arg else ""
         return (f'<button class="set-row" data-act="{act}"{arg_attr}><span class="ic">{icon}</span>{esc(label)}'
                 f'{val}<span class="chev">›</span></button>')
 
+    # 主題那一列是一個開關,不是開新畫面 / the theme row is a switch instead of opening a screen
     dark = s["theme"] == "dark"
     theme_row = (f'<div class="set-row theme-row"><span class="ic">◐</span>{esc(t("theme"))}'
                  f'<span class="val">{"Dark" if dark else "Light"}</span>'
@@ -55,7 +60,7 @@ def settings_screen(c, p):
 
 @screen("fontSize", tab="settings")
 def font_size(c, p):
-    """字體大小選擇"""
+    """字體大小選擇 / Pick the font size."""
     t = c.t
     return _option_screen(c, t("font_title"), t("font_sub"), "setFont", c.settings["font_size"],
                           [(k, t("font_" + k)) for k in db.FONT_SIZES], "")
@@ -63,7 +68,7 @@ def font_size(c, p):
 
 @screen("data", tab="settings")
 def data_screen(c, p):
-    """資料管理:目前有幾筆資料,刪除全部"""
+    """資料管理:目前有幾筆資料,刪除全部 / Data: how many records there are, delete everything."""
     t, d = c.t, c.data
     counts = t("data_counts", len(d["tasks"]), len(d["expenses"]), len(d["journals"]))
     return f"""<div class="screen">{title_row(t("data_title"))}
@@ -74,7 +79,7 @@ def data_screen(c, p):
 
 @screen("profile", tab="settings", form=True)
 def profile(c, p):
-    """編輯個人資料(頭像、暱稱)"""
+    """編輯個人資料(頭像、暱稱)/ Edit the profile (avatar, nickname)."""
     t, d = c.t, c.draft
     return f"""<div class="screen">{title_row(t("profile"))}
       <img class="avatar big" src="{esc(draft_avatar(c))}" alt="">
@@ -87,7 +92,7 @@ def profile(c, p):
 
 @screen("avatars", tab="settings")
 def avatars(c, p):
-    """選頭像"""
+    """選頭像 / Pick an avatar."""
     t = c.t
     return (f'<div class="screen">{title_row(t("choose_avatar"), t.lang == "zh")}'
             f'<p class="note" style="margin-top:20px">{esc(t("choose_avatar_sub"))}</p>'
@@ -95,7 +100,9 @@ def avatars(c, p):
 
 
 def _option_screen(c, title, sub, act, current, options, note):
-    """「選一個」的設定畫面(字體、語言、主題共用)"""
+    """「選一個」的設定畫面(字體、語言、主題共用)
+    A "pick one" settings screen (shared by font size, language and theme).
+    options is a list of (value, label); the current value shows as selected."""
     items = "".join(f'<button class="option white" data-act="{act}" data-arg="{value}" '
                     f'aria-pressed="{pressed(current == value)}">{esc(label)}</button>' for value, label in options)
     return (f'<div class="screen">{title_row(title)}'
@@ -106,7 +113,7 @@ def _option_screen(c, title, sub, act, current, options, note):
 
 @screen("language", tab="settings")
 def language(c, p):
-    """語言選擇"""
+    """語言選擇 / Pick the language."""
     t = c.t
     return _option_screen(c, t("language_title"), t("language_sub"), "setLang", c.settings["language"],
                           [("zh", "繁體中文"), ("en", "English")], t("language_note"))
@@ -114,7 +121,7 @@ def language(c, p):
 
 @screen("theme", tab="settings")
 def theme(c, p):
-    """淺色 / 深色主題選擇"""
+    """淺色 / 深色主題選擇 / Pick light or dark theme."""
     t = c.t
     return _option_screen(c, t("theme_title"), t("theme_sub"), "setTheme", c.settings["theme"],
                           [("light", "🌞 " + t("light")), ("dark", "◐ " + t("dark"))], t("theme_note"))
@@ -122,7 +129,7 @@ def theme(c, p):
 
 @screen("notif", tab="settings")
 def notif(c, p):
-    """提醒時間設定"""
+    """提醒時間設定 / Set the reminder time."""
     t, s = c.t, c.settings
     status = t("notif_on", s["notify_time"]) if s["notifications"] else t("notif_off")
     return f"""<div class="screen">{title_row(t("notif_title"))}
@@ -136,7 +143,7 @@ def notif(c, p):
 
 @screen("about", tab="settings")
 def about(c, p):
-    """關於 Trackly"""
+    """關於 Trackly / About Trackly."""
     t = c.t
     return f"""<div class="screen">{title_row(t("about_title"))}
       <div style="text-align:center"><img src="{IMG}panda-small.png" alt="" style="width:100px;height:60px;object-fit:cover;margin:60px auto 50px;border-radius:6px">

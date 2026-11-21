@@ -1,88 +1,110 @@
 """Trackly 畫面:用 Python 產生每個畫面的 HTML(依照 Figma 設計稿)。
+Trackly screens: Python builds the HTML for every screen (following the Figma design).
 
 流程:手機上的 app.js 送出「要看哪個畫面 + 目前的篩選/草稿」到 /ui/render,
 這裡讀資料庫、計算統計,回傳畫好的 HTML。按鈕上的 data-act="..." 由 app.js 處理。
+How it works: app.js on the phone sends "which screen + current filters / draft" to
+/ui/render; this package reads the database, works out the totals and sends back the
+finished HTML. Buttons carry data-act="..." and app.js handles the clicks.
 
-每個分頁一個模組;畫面用 @screen(...) 註冊(見 ui.py)。"""
+每個分頁一個模組;畫面用 @screen(...) 註冊(見 ui.py)。
+One module per tab; each screen registers itself with @screen(...) (see ui.py)."""
 
 import db
 from i18n import Translator
 
 # 匯入各分頁模組,它們的 @screen 才會註冊
+# Import every tab module so their @screen decorators run and register the screens
 from . import checklist, expense, home, journal, onboarding, pickers, settings  # noqa: F401
 from .ui import FORMS, Ctx, IMG, SCREENS, esc
-from .ui import dollars, fit, short, smart  # noqa: F401  (測試直接使用)
+from .ui import dollars, fit, short, smart  # noqa: F401  (測試直接使用 / used directly by the tests)
 
 
-# ================================================================= FORMS
+# ================================================================= FORMS(表單 / forms)
 def form_module(kind):
-    """依表單種類找到表單模組(支出 → ExpenseForm…)"""
+    """依表單種類找到表單模組(支出 → ExpenseForm…)
+    Find the form module for a form kind ("expense" → ExpenseForm, …)."""
     if kind not in FORMS:
         raise ValueError("Unknown form")
     return FORMS[kind]
 
 
 def submit(kind, item_id, draft, ui=None):
-    """/ui/submit:存檔,回傳 app.js 接下來要做的事(見 ui.next_step)"""
+    """/ui/submit:存檔,回傳 app.js 接下來要做的事(見 ui.next_step)
+    /ui/submit: save, and reply with what app.js should do next (see ui.next_step)."""
     if not isinstance(draft, dict):
         raise ValueError("Invalid request")
     return form_module(kind).submit(Ctx(ui, draft), item_id)
 
 
 def delete(kind, item_id, where):
-    """/ui/delete:刪除;where = "page"(從表單 / 日記內容頁刪)或 "row"(從列表那一列刪)"""
+    """/ui/delete:刪除;where = "page"(從表單 / 日記內容頁刪)或 "row"(從列表那一列刪)
+    /ui/delete: delete; where = "page" (from the form / journal detail) or "row" (from a list row)."""
     if where not in ("page", "row"):
         raise ValueError("Invalid request")
     return form_module(kind).remove(item_id, where)
 
 
 def initial_draft(kind, item_id=None, ui=None):
-    """表單一開始的內容:新增時用預設值,編輯時從資料庫讀出來(紀錄的表單由表單模組決定)"""
+    """表單一開始的內容:新增時用預設值,編輯時從資料庫讀出來(紀錄的表單由表單模組決定)
+    A form's starting values: defaults when adding, the saved record when editing
+    (record forms let their form module decide)."""
     c = Ctx(ui, None)
     if kind in FORMS:
         return FORMS[kind].initial(c, item_id)
-    if kind == "profile":                  # 個人資料:目前的名字與頭像(不是紀錄,沒有表單模組)
+    if kind == "profile":                  # 個人資料:目前的名字與頭像(不是紀錄,沒有表單模組)/ profile: current name and avatar (not a record, no form module)
         return {"name": c.settings["name"], "avatar": c.settings["avatar"], "preview": ""}
     raise ValueError("Unknown form")
 
 
-# ================================================================= ENTRY POINTS
+# ================================================================= ENTRY POINTS(入口 / entry points)
+# app.js 自己要顯示的提示文字(依目前語言一起送過去)
+# Toast texts that app.js shows by itself (sent along in the current language)
 CLIENT_STRINGS = ("saved", "deleted", "photo_too_large", "conn_error", "task_added", "task_updated",
                   "expense_added", "expense_updated", "journal_saved_toast")
 
 
 def render(screen, params=None, ui=None, draft=None):
-    """畫出一個畫面,回傳 app.js 需要的全部資訊"""
+    """畫出一個畫面,回傳 app.js 需要的全部資訊
+    Draw one screen and return everything app.js needs."""
     entry = SCREENS.get(screen)
     if entry is None:
         raise ValueError("Unknown screen")
     c = Ctx(ui, draft)
+    # entry.fn 就是用 @screen 註冊的那個函式,它回傳 HTML 字串
+    # entry.fn is the function registered with @screen; it returns an HTML string
     html = entry.fn(c, params if isinstance(params, dict) else {})
     return {
         "html": html,
-        "tab": entry.tab,
-        "form": entry.form,
+        "tab": entry.tab,                       # 底部要亮哪個分頁 / which bottom tab to highlight
+        "form": entry.form,                     # 有沒有「尚未儲存」提醒 / does it need the unsaved-changes guard
         "theme": c.settings["theme"],
         "font": c.settings["font_size"],
         "lang": c.t.lang,
         "tutorial_done": c.settings["tutorial_done"],
-        "needs_name": not c.settings["name"],
+        "needs_name": not c.settings["name"],   # 還沒輸入名字 → 顯示輸入名字畫面 / no name yet → show the name screen
         "mood": c.mood,
         "strings": {k: c.t(k) for k in CLIENT_STRINGS},
     }
 
 
 def shell():
-    """整個 App 的外框(index 頁)。畫面內容之後由 /ui/render 填入。"""
+    """整個 App 的外框(index 頁)。畫面內容之後由 /ui/render 填入。
+    The outer frame of the app (the index page). Screen content is filled in later by /ui/render."""
     saved = db.get_settings()
     t = Translator(saved["language"])
     theme_name, font = saved["theme"], saved["font_size"]
+    # 底部的五個分頁按鈕 / the five bottom tab buttons
     tabs = "".join(
         f'<button data-tab="{tab}"><span class="glyph">{glyph}</span>{label}</button>'
         for tab, glyph, label in [("tasks", "☑", "Check List"), ("expense", "$", "Expense"), ("home", "⌂", "Home"),
                                   ("journal", "▤", "Journal"), ("settings", "⚙", "Settings")])
     fonts = ("https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Noto+Sans+TC:wght@400;500;700"
              "&family=Nunito:wght@400;600;700;800&display=swap")
+    # f"""...""":多行字串,{...} 裡的東西會被換成變數的值
+    # f"""...""": a multi-line string where anything in {...} is replaced by its value
+    # #view = 畫面放這裡;#modal-root = 彈出視窗;#tutorial = 教學卡片;#toast = 提示;#loading = 載入畫面
+    # #view = where screens go; #modal-root = pop-ups; #tutorial = tutorial cards; #toast = toasts; #loading = loading screen
     return f"""<!doctype html>
 <html lang="{"en" if t.lang == "en" else "zh-Hant"}" data-theme="{theme_name}" data-font="{font}">
 <head>

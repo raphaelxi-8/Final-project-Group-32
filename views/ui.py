@@ -1,4 +1,6 @@
-"""Trackly 畫面共用的東西:格式化、Ctx(一次畫面需要的資料與狀態)、畫面註冊、共用小元件。"""
+"""Trackly 畫面共用的東西:格式化、Ctx(一次畫面需要的資料與狀態)、畫面註冊、共用小元件。
+Shared pieces for Trackly screens: number/date formatting, Ctx (the data and state one
+screen needs), the screen registry, form modules and small reusable HTML parts."""
 
 import calendar
 from dataclasses import dataclass
@@ -15,10 +17,14 @@ from .icons import exp_badge
 
 
 IMG = "/static/img/"
+# 類別顏色用 CSS 變數,深色模式時 style.css 會換成另一組顏色
+# Category colours are CSS variables, so style.css can swap them in dark mode
 CAT_COLOR = {"Food": "var(--cat-food)", "Transport": "var(--cat-transport)",
              "Shopping": "var(--cat-shopping)", "Others": "var(--cat-others)"}
 # 使用者自訂類別依序使用的顏色(柔和色,和設計稿的四色搭配)
+# Colours used in order for the user's own categories (soft colours that suit the design's four)
 CUSTOM_COLORS = ["#cbb8f0", "#b8e0d2", "#f7c9b6", "#bcd3f5", "#f2d0e8", "#d8e7b4", "#f3e1a6", "#c6c1e6"]
+# 小圖示直接寫成 SVG(向量圖)文字 / small icons written directly as SVG (vector image) text
 TAG_ICON = ('<svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#51407B" '
             'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4a1 1 0 0 1 1-1h8'
             'l9 9-9 9-9-9z"/><circle cx="7.5" cy="7.5" r="1.3"/></svg>')
@@ -32,37 +38,50 @@ CHECK_MARK = ('<svg width="14" height="14" viewBox="0 0 24 24" fill="none" strok
 PRESET_TAGS = ["Study", "Coffee", "Exercise"]
 PERIODS = ["day", "week", "month", "year"]
 
+# 畫面名稱 → Screen;由下面的 @screen 填入
+# Screen name → Screen; filled in by @screen below
 SCREENS = {}
 
 
+# @dataclass:自動幫 class 產生 __init__ 等;frozen=True 表示建立後不能修改
+# @dataclass writes __init__ etc. for us; frozen=True means it can't be changed after creation
 @dataclass(frozen=True)
 class Screen:
-    """一個畫面:畫 HTML 的函式、底部要亮哪個分頁、是不是有「尚未儲存」問題的表單"""
+    """一個畫面:畫 HTML 的函式、底部要亮哪個分頁、是不是有「尚未儲存」問題的表單
+    One screen: the function that draws its HTML, which bottom tab to highlight, and
+    whether it's a form (so leaving it asks about unsaved changes)."""
     fn: Callable
     tab: Optional[str] = None
     form: bool = False
 
 
 def screen(name, tab=None, form=False):
-    """註冊畫面:@screen("expenseForm", tab="expense", form=True)"""
+    """註冊畫面:@screen("expenseForm", tab="expense", form=True)
+    Register a screen: put @screen("expenseForm", tab="expense", form=True) above its function.
+    A decorator is a function that receives the function below it; here we just store it
+    in SCREENS and give it back unchanged."""
     def register(fn):
         SCREENS[name] = Screen(fn, tab, form)
         return fn
     return register
 
 
-# ---------------------------------------------------------------- form modules
+# ---------------------------------------------------------------- form modules(表單模組)
+# 表單種類 → 表單物件,例如 "expense" → ExpenseForm()
+# Form kind → form object, e.g. "expense" → ExpenseForm()
 FORMS = {}
 
 
 def form(cls):
-    """註冊表單模組:@form 放在 class ExpenseForm(Form) 上面"""
+    """註冊表單模組:@form 放在 class ExpenseForm(Form) 上面
+    Register a form module: put @form above class ExpenseForm(Form)."""
     FORMS[cls.kind] = cls()
     return cls
 
 
 def find(items, item_id):
-    """在清單裡找指定 id 的項目;沒有就 NotFoundError(→ 404)"""
+    """在清單裡找指定 id 的項目;沒有就 NotFoundError(→ 404)
+    Find the item with this id in a list; NotFoundError (→ 404) if it isn't there."""
     for item in items:
         if item["id"] == item_id:
             return item
@@ -70,7 +89,9 @@ def find(items, item_id):
 
 
 def next_step(root, toast, args=None, ui=None):
-    """存檔 / 刪除後要 app.js 做的事:回到哪個分頁(None = 留在原畫面)、ui 要改什麼、顯示哪個提示"""
+    """存檔 / 刪除後要 app.js 做的事:回到哪個分頁(None = 留在原畫面)、ui 要改什麼、顯示哪個提示
+    What app.js should do after a save / delete: which tab to go back to (None = stay),
+    what to change in ui, and which toast to show."""
     return {"root": root, "ui": ui or {}, "toast": [toast, args or {}]}
 
 
@@ -79,28 +100,43 @@ class Form:
     app.js 只負責收集輸入,再把草稿送到 /ui/submit、/ui/delete。
 
     子類別要設定 kind(表單種類)、tab(存完回到的分頁)、records(Ctx.data 裡的清單名稱)、
-    fields(要存的欄位),並寫 draft / save / delete / after_save。"""
+    fields(要存的欄位),並寫 draft / save / delete / after_save。
+
+    The form module for one kind of record (expense, task, journal): draft → save →
+    where to go next all live here. app.js only collects the input and sends the draft
+    to /ui/submit or /ui/delete.
+
+    A subclass sets kind (form name), tab (tab to return to after saving), records (the
+    list's name in Ctx.data) and fields (what gets saved), and writes draft / save /
+    delete / after_save. The base class below does the shared steps."""
     kind = tab = records = None
     fields = ()
 
     def initial(self, c, item_id=None):
-        """表單一開始的內容:編輯時從資料庫讀出那筆紀錄"""
+        """表單一開始的內容:編輯時從資料庫讀出那筆紀錄
+        Starting form values: when editing, load that record from the database."""
         return self.draft(c, find(c.data[self.records], item_id) if item_id else None)
 
     def submit(self, c, item_id):
-        """存檔(有 id 就是編輯),回傳接下來要做的事"""
+        """存檔(有 id 就是編輯),回傳接下來要做的事
+        Save (an id means editing an existing record) and return what to do next."""
         saved = self.save(item_id, self.payload(c, c.draft))
         return self.after_save(c, item_id, saved)
 
     def remove(self, item_id, where):
-        """刪除:從那筆紀錄自己的頁面(表單、日記內容)刪就回到分頁;從列表那一列刪就留在原畫面"""
+        """刪除:從那筆紀錄自己的頁面(表單、日記內容)刪就回到分頁;從列表那一列刪就留在原畫面
+        Delete: from the record's own page (form, journal detail) go back to the tab;
+        from a list row stay where you are."""
         self.delete(item_id)
         return next_step(self.tab if where == "page" else None, "deleted")
 
     def payload(self, c, draft) -> dict:
-        """要存進資料庫的欄位(草稿裡其他只給畫面用的東西不存)"""
+        """要存進資料庫的欄位(草稿裡其他只給畫面用的東西不存)
+        The fields to store (anything else in the draft is only for the screen)."""
         return {k: draft.get(k) for k in self.fields}
 
+    # 下面四個由子類別實作;沒實作就呼叫會出錯
+    # The four below must be written by each subclass; calling them here raises an error
     def draft(self, c, record):
         raise NotImplementedError
 
@@ -114,30 +150,35 @@ class Form:
         raise NotImplementedError
 
 
-# ---------------------------------------------------------------- helpers
+# ---------------------------------------------------------------- helpers(小工具 / helpers)
 def esc(value):
-    """放進 HTML 前先跳脫特殊字元(None 變成空字串)"""
+    """放進 HTML 前先跳脫特殊字元(None 變成空字串)
+    Escape special characters before putting text into HTML (None becomes "").
+    This stops text like "<script>" typed by a user from running as code."""
     return escape(str(value if value is not None else ""), quote=True)
 
 
 def nl(value):
-    """escape 後把換行變成 <br>"""
+    """escape 後把換行變成 <br> / Escape, then turn line breaks into <br>."""
     return esc(value).replace("\n", "<br>")
 
 
 def money(n):
-    """1234.5 → 1,234.5;整數不顯示小數點"""
+    """1234.5 → 1,234.5;整數不顯示小數點
+    1234.5 → "1,234.5"; whole numbers show no decimal point."""
     n = float(n)
+    # :,.0f = 加千分位逗號、0 位小數 / add thousands commas, 0 decimals
     return f"{n:,.0f}" if n == int(n) else f"{n:,.2f}".rstrip("0").rstrip(".")
 
 
 def dollars(n):
-    """-$1,234 而不是 $-1,234"""
+    """-$1,234 而不是 $-1,234 / "-$1,234" rather than "$-1,234"."""
     return ("-" if float(n) < 0 else "") + "$" + money(abs(float(n)))
 
 
 def _three_digits(x):
-    """大約留 3 位數字,去掉多餘的 0:1.28、12.3、128"""
+    """大約留 3 位數字,去掉多餘的 0:1.28、12.3、128
+    Keep about 3 digits and drop trailing zeros: 1.28, 12.3, 128."""
     if x >= 100:
         return f"{x:.0f}"
     decimals = 2 if x < 10 else 1
@@ -145,11 +186,14 @@ def _three_digits(x):
 
 
 def short(n, lang="zh"):
-    """窄的地方用的簡短金額:中文 1.28億 / 12.3萬,英文 128.1M / 12.3K(9,999 以下照常顯示)"""
+    """窄的地方用的簡短金額:中文 1.28億 / 12.3萬,英文 128.1M / 12.3K(9,999 以下照常顯示)
+    Short amounts for narrow spots: Chinese 1.28億 / 12.3萬, English 128.1M / 12.3K
+    (9,999 and below are shown normally)."""
     n = float(n)
     a, sign = abs(n), "-" if n < 0 else ""
-    # (從多少開始用, 除以多少, 單位)
+    # (從多少開始用, 除以多少, 單位) / (use from this size, divide by, unit)
     # 快要進位時直接用下一個單位(999,999,999 → 1B,而不是 1000M)
+    # When it would round up, jump to the next unit (999,999,999 → 1B, not 1000M)
     units = ([(9999.5e4, 1e8, "億"), (1e4, 1e4, "萬")] if lang == "zh"
              else [(999.5e6, 1e9, "B"), (999.5e3, 1e6, "M"), (1e4, 1e3, "K")])
     for start, size, unit in units:
@@ -159,25 +203,28 @@ def short(n, lang="zh"):
 
 
 def smart(n, lang="zh", limit=9):
-    """數字不長就完整顯示,太長(超過 limit 個字)才用簡短寫法"""
+    """數字不長就完整顯示,太長(超過 limit 個字)才用簡短寫法
+    Show the full number if it's short; use the short form only when it's longer than limit."""
     full = money(abs(float(n)))
     return (("-" if float(n) < 0 else "") + full) if len(full) <= limit else short(n, lang)
 
 
 def fit(text, base, box):
-    """讓一串數字塞得進 box 寬度(px)的字體大小;最大 base,最小 10px"""
+    """讓一串數字塞得進 box 寬度(px)的字體大小;最大 base,最小 10px
+    A font size that makes the text fit in box pixels wide; at most base, at least 10px."""
     # 數字約 0.62 個字寬,逗號 / 小數點較窄,中文字(萬、億)是一整個字寬
+    # Digits are about 0.62 of the font size wide, commas / dots narrower, Chinese characters a full width
     width = sum(0.3 if ch in ",. " else 1.0 if ord(ch) > 0x2E80 else 0.62 for ch in str(text)) or 1
     return max(10, min(base, int(box / width)))
 
 
 def parse(iso):
-    """YYYY-MM-DD 字串 → date"""
+    """YYYY-MM-DD 字串 → date / "YYYY-MM-DD" string → date object."""
     return datetime.strptime(iso, "%Y-%m-%d").date()
 
 
 def add_days(iso, n):
-    """日期往後 / 往前 n 天"""
+    """日期往後 / 往前 n 天 / Move a date n days forward (or back if n is negative)."""
     return (parse(iso) + timedelta(days=n)).isoformat()
 
 
@@ -198,22 +245,25 @@ def month_name(ym):
 
 
 def period_label(t, period):
-    """日 / 週 / 月 / 年 的標籤("day" 顯示成 Today)"""
+    """日 / 週 / 月 / 年 的標籤("day" 顯示成 Today)
+    Label for day / week / month / year ("day" shows as "Today")."""
     return t("today" if period == "day" else period)
 
 
 def pressed(flag):
-    """aria-pressed 屬性的值"""
+    """aria-pressed 屬性的值(讓螢幕閱讀器和 CSS 知道按鈕有沒有被選)
+    Value for aria-pressed (tells screen readers and the CSS whether a button is selected)."""
     return "true" if flag else "false"
 
 
 def task_icon(cat):
-    """任務類別的圖示(不認得的類別用 Others)"""
+    """任務類別的圖示(不認得的類別用 Others)/ Icon for a task category (unknown → Others)."""
     return f"{IMG}task-{cats.task_key(cat).lower()}.png"
 
 
 def avatar_src(avatar, photo_file="", preview=""):
-    """頭像圖片:剛選的預覽 > 上傳的照片 > 內建的熊貓 / 生活照"""
+    """頭像圖片:剛選的預覽 > 上傳的照片 > 內建的熊貓 / 生活照
+    Avatar image, in priority order: just-picked preview > uploaded photo > built-in panda / photo."""
     if preview:
         return preview
     if avatar == "custom" and photo_file:
@@ -222,16 +272,21 @@ def avatar_src(avatar, photo_file="", preview=""):
 
 
 def avatar_choices(c, act):
-    """選頭像的格子:熊貓、生活照,再加一格「上傳自己的照片」"""
+    """選頭像的格子:熊貓、生活照,再加一格「上傳自己的照片」
+    The avatar picker grid: panda, photo, plus an "upload your own" tile."""
     d = c.draft
     current = d.get("avatar")
     tiles = "".join(
         f'<button data-act="{act}" data-arg="{a}" aria-pressed="{pressed(current == a)}">'
         f'<img src="{avatar_src(a)}" alt="{a}"></button>' for a in ("panda", "photo"))
     own = avatar_src("custom", c.settings["avatar_photo"], d.get("preview", ""))
+    # 已經有自己的照片(存好的或剛選的預覽)就顯示它,否則顯示「上傳」提示
+    # Show the user's own photo if there is one (saved or just-picked preview), else an "upload" hint
     has_own = own.startswith(("/photos/", "blob:"))
     inner = (f'<img src="{esc(own)}" alt="">' if has_own
              else f'<span class="upload-hint">📷<br>{esc(c.t("upload_photo"))}</span>')
+    # <label> 包住隱藏的 <input type="file">,點格子就會開啟選檔案
+    # A <label> wraps a hidden <input type="file">, so tapping the tile opens the file picker
     tiles += (f'<label class="upload-tile" aria-pressed="{pressed(current == "custom")}">{inner}'
               f'<input type="file" accept="image/jpeg,image/png,image/gif,image/webp" data-change="avatarFile" '
               f'aria-label="{esc(c.t("upload_photo"))}"></label>')
@@ -239,13 +294,14 @@ def avatar_choices(c, act):
 
 
 def draft_avatar(c):
-    """表單上目前要顯示的頭像"""
+    """表單上目前要顯示的頭像 / The avatar the form should show right now."""
     d = c.draft
     return avatar_src(d.get("avatar"), c.settings["avatar_photo"], d.get("preview", ""))
 
 
 def valid_day(value, fallback):
-    """是正確的日期就回傳它,否則回傳 fallback"""
+    """是正確的日期就回傳它,否則回傳 fallback
+    Return value if it's a valid date, otherwise fallback."""
     try:
         return parse(value).isoformat()
     except (TypeError, ValueError):
@@ -253,13 +309,18 @@ def valid_day(value, fallback):
 
 
 class Ctx:
-    """一次畫面需要的東西:翻譯、資料、介面狀態與表單草稿。"""
+    """一次畫面需要的東西:翻譯、資料、介面狀態與表單草稿。
+    Everything one screen needs: translations, data, UI state and the form draft.
+    Every screen function receives one of these as "c"."""
 
     def __init__(self, ui, draft):
+        # ui 是 app.js 送來的介面狀態;每個值都先檢查,不對就用預設值
+        # ui is the UI state sent by app.js; every value is checked and replaced by a default if bad
         ui = ui if isinstance(ui, dict) else {}
         self.day = valid_day(ui.get("day"), date.today().isoformat())
         self.ui = ui
         self.draft = draft if isinstance(draft, dict) else {}
+        # cl = Check List、ex = Expense、jr = Journal、cal = 日曆 / calendar
         cl, ex, jr, cal = (ui.get(k) or {} for k in ("cl", "ex", "jr", "cal"))
         self.cl_date = valid_day(cl.get("date"), self.day)
         self.cl_cat = cl.get("cat", "all")
@@ -276,6 +337,10 @@ class Ctx:
         self.search = str(ui.get("search") or "")
 
     # ---- 資料庫只在畫面真的用到時才讀(確認視窗、教學卡片只需要設定)
+    # ---- The database is read only when a screen actually needs it (pop-ups and
+    #      tutorial cards only need the settings).
+    # @cached_property:第一次用到時才計算,之後直接用存好的結果
+    # @cached_property: worked out the first time it's used, then the saved result is reused
     @cached_property
     def settings(self):
         return db.get_settings()
@@ -286,33 +351,45 @@ class Ctx:
 
     @cached_property
     def data(self):
-        """所有任務、支出、日記與統計(和 db.get_all 一樣,但設定與心情沿用上面已讀的)"""
+        """所有任務、支出、日記與統計(和 db.get_all 一樣,但設定與心情沿用上面已讀的)
+        All tasks, expenses, journals and totals (like db.get_all, but reusing the settings
+        and mood already loaded above)."""
         return {"expenses": db.list_expenses(), "tasks": db.list_tasks(), "journals": db.list_journals(),
                 "settings": self.settings, "mood": self.mood, "summary": db.summary_all(self.day)}
 
     @cached_property
     def t(self):
+        """翻譯函式:c.t("key") / The translate function: c.t("key")."""
         return Translator(self.settings["language"])
 
     @cached_property
     def cats(self):
+        """這位使用者的支出類別 / This user's expense categories."""
         return cats.ExpenseCategories(self.settings.get("expense_categories"))
 
     def wd(self, iso):
+        """星期幾的縮寫 / Short weekday name.
+        Python's weekday() starts on Monday = 0, but the "weekdays" list starts on Sunday,
+        so we shift by one."""
         return self.t("weekdays")[(parse(iso).weekday() + 1) % 7]
 
     def cat(self, name):
+        """類別名稱的翻譯 / Translated category name."""
         return self.t(name)
 
     # ---- 支出類別(內建 + 使用者自訂),規則在 categories.py
+    # ---- Expense categories (built-in + custom); the rules are in categories.py
     def cat_color(self, cat):
+        """類別的顏色 / A category's colour."""
         if cat in CAT_COLOR:
             return CAT_COLOR[cat]
         i = self.cats.custom_index(cat)
+        # % len(...):超過顏色數量就從頭再用一次 / "%" wraps around if there are more categories than colours
         return CUSTOM_COLORS[i % len(CUSTOM_COLORS)] if i is not None else CAT_COLOR[cats.OTHERS]
 
     def exp_icon_html(self, cat, size=32):
-        """類別的圓形小圖示;自訂類別用彩色圓 + 第一個字"""
+        """類別的圓形小圖示;自訂類別用彩色圓 + 第一個字
+        A category's round icon; custom categories get a coloured circle with their first letter."""
         group = self.cats.group(cat)
         if self.cats.is_fixed(group):
             return exp_badge(group, size)
@@ -321,21 +398,30 @@ class Ctx:
 
     @cached_property
     def ex_summary(self):
-        """Expense 畫面用的統計(可能是別天,例如從日曆選的日期)"""
+        """Expense 畫面用的統計(可能是別天,例如從日曆選的日期)
+        Totals for the Expense screen (may be another day, e.g. one picked on the calendar)."""
         return self.data["summary"] if self.ex_ref == self.day else db.summary_all(self.ex_ref)
 
 
-# ---------------------------------------------------------------- shared pieces
+# ---------------------------------------------------------------- shared pieces(共用元件 / shared pieces)
 def title_row(title, tc=False):
-    """子畫面頂端的「‹ 返回 + 標題」;tc=True 用中文字體"""
+    """子畫面頂端的「‹ 返回 + 標題」;tc=True 用中文字體
+    The "‹ back + title" row at the top of sub-screens; tc=True uses the Chinese font."""
     return (f'<div class="title-row"><button class="back" data-act="back" aria-label="Back">‹</button>'
             f'<h1 class="{"tc" if tc else ""}">{esc(title)}</h1></div>')
 
 
 def donut(size, stroke, parts, center=""):
-    """各類別比例的甜甜圈圖(SVG)"""
+    """各類別比例的甜甜圈圖(SVG)
+    A donut chart of the categories' shares (SVG).
+
+    原理:每個類別畫一個圓圈,但用 stroke-dasharray 只畫出「自己那一段」的長度,
+    再用 stroke-dashoffset 把它往後挪到上一段結束的地方,拼起來就是一整圈。
+    How it works: each category draws a full circle, but stroke-dasharray makes only its
+    own slice visible, and stroke-dashoffset moves that slice to where the previous one
+    ended, so together they make one full ring."""
     r = (size - stroke) / 2
-    circ = 2 * 3.141592653589793 * r
+    circ = 2 * 3.141592653589793 * r          # 圓周長 / circumference
     total = sum(p["value"] for p in parts)
     rings, offset = [], 0.0
     half = size / 2
@@ -343,12 +429,13 @@ def donut(size, stroke, parts, center=""):
         for p in parts:
             if p["value"] <= 0:
                 continue
-            length = p["value"] / total * circ
+            length = p["value"] / total * circ    # 這一段的長度 / this slice's length
             rings.append(f'<circle r="{r}" cx="{half}" cy="{half}" fill="none" stroke="{p["color"]}" '
                          f'stroke-width="{stroke}" stroke-dasharray="{length:.3f} {circ - length:.3f}" '
                          f'stroke-dashoffset="{-offset:.3f}"/>')
             offset += length
     else:
+        # 沒有資料:畫一圈淡色 / no data: draw one pale ring
         rings.append(f'<circle r="{r}" cx="{half}" cy="{half}" fill="none" stroke="var(--soft)" '
                      f'stroke-width="{stroke}"/>')
     return (f'<div class="donut" style="width:{size}px;height:{size}px">'
@@ -358,7 +445,9 @@ def donut(size, stroke, parts, center=""):
 
 def cat_parts(c, totals):
     """各類別的支出合計,給甜甜圈圖與圖例用。
-    內建類別和 Others 一定列出;自訂類別有花費才列出。"""
+    內建類別和 Others 一定列出;自訂類別有花費才列出。
+    Spending per category for the donut chart and its legend.
+    Built-in categories and Others are always listed; custom ones only if money was spent."""
     sums = dict.fromkeys(c.cats.all, 0.0)
     for name, value in (totals or {}).items():
         sums[c.cats.group(name)] += value
@@ -367,19 +456,21 @@ def cat_parts(c, totals):
 
 
 def check_box(done, small=False):
-    """任務前面的圓形勾選框"""
+    """任務前面的圓形勾選框 / The round tick box in front of a task."""
     mark = f'<img class="ico" src="{IMG}icon-check.svg" alt="">' if done else ""
     return f'<span class="check {"small" if small else ""}">{mark}</span>'
 
 
 def state_screen(title, text, buttons, img="panda-small.png"):
-    """置中的熊貓 + 標題 + 說明 + 按鈕(錯誤、找不到等狀態畫面)"""
+    """置中的熊貓 + 標題 + 說明 + 按鈕(錯誤、找不到等狀態畫面)
+    Centred panda + title + text + buttons (for error, not-found and similar screens)."""
     return (f'<div class="screen state"><img class="panda" src="{IMG}{img}" alt="">'
             f'<h2>{esc(title)}</h2><p>{nl(text)}</p>{buttons}</div>')
 
 
 def primary(label, act, arg=None, extra_class="", style=""):
-    """主要按鈕(紫色)"""
+    """主要按鈕(紫色)/ The main (purple) button.
+    act = the ACTIONS name in app.js to run on click; arg = the value passed to it."""
     arg_attr = f' data-arg="{esc(arg)}"' if arg is not None else ""
     return (f'<button class="btn primary {extra_class}" style="{style}" data-act="{act}"{arg_attr}>'
             f'{esc(label)}</button>')

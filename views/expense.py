@@ -1,4 +1,5 @@
-"""Expense 分頁:支出列表、統計、預算、自訂類別、記帳表單。"""
+"""Expense 分頁:支出列表、統計、預算、自訂類別、記帳表單。
+Expense tab: the money list, statistics, budget, custom categories and the entry form."""
 
 import categories as cats
 import db
@@ -11,7 +12,7 @@ from .ui import (CAT_COLOR, IMG, PERIODS, TAG_ICON, TRASH_ICON, Form, cat_parts,
 
 # ================================================================= EXPENSE
 def period_tabs(c, act):
-    """Today / Week / Month / Year 切換按鈕"""
+    """Today / Week / Month / Year 切換按鈕 / The Today / Week / Month / Year switch buttons."""
     buttons = "".join(
         f'<button data-act="{act}" data-arg="{k}" data-period="{k}" aria-pressed="{pressed(c.ex_period == k)}">'
         f'{esc(period_label(c.t, k))}</button>' for k in PERIODS)
@@ -19,12 +20,14 @@ def period_tabs(c, act):
 
 
 def trend(c, s):
-    """比上一期多 / 少幾 %;上一期沒有花費時顯示 New"""
+    """比上一期多 / 少幾 %;上一期沒有花費時顯示 New
+    How many % more / less than the previous period; shows "New" if nothing was spent then."""
     if not s["prev_expense"]:
         if not s["expense"]:
             return ""
         return (f'<div class="trend"><span style="font-size:18px">↑</span><span><b>{esc(c.t("new_label"))}</b>'
                 f'<small>{esc(c.t("nothing_prev")[c.ex_period])}</small></span></div>')
+    # 變化百分比 = (這期 - 上期) / 上期 × 100 / change % = (this - last) / last × 100
     pct = round((s["expense"] - s["prev_expense"]) / s["prev_expense"] * 100)
     arrow = "↓" if pct <= 0 else "↑"
     return (f'<div class="trend"><span style="font-size:20px">{arrow}</span><span><b>{abs(pct)}%</b>'
@@ -32,17 +35,21 @@ def trend(c, s):
 
 
 def period_entries(c):
-    """目前期間(與類別篩選)內的收支紀錄,依時間排序"""
+    """目前期間(與類別篩選)內的收支紀錄,依時間排序
+    The entries in the current period (and category filter), sorted by time."""
     s = c.ex_summary[c.ex_period]
     rows = [e for e in c.data["expenses"] if s["start"] <= e["date"] <= s["end"]]
     if c.ex_cat != "all":
         rows = [e for e in rows if e["kind"] == "expense" and c.cats.group(e["category"]) == c.ex_cat]
+    # 排序依「日期+時間」;沒填時間的當成 99:99,排在那天最後
+    # Sort by "date + time"; entries without a time count as 99:99 so they go last that day
     rows.sort(key=lambda e: e["date"] + (e["time"] or "99:99"), reverse=not c.ex_asc)
     return rows
 
 
 def period_heading(c):
-    """清單標題:(期間名稱, 日期範圍),例如 ("Week", "11 / 16 – 11 / 22")"""
+    """清單標題:(期間名稱, 日期範圍),例如 ("Week", "11 / 16 – 11 / 22")
+    The list heading: (period name, date range), e.g. ("Week", "11 / 16 – 11 / 22")."""
     s = c.ex_summary[c.ex_period]
     label = period_label(c.t, c.ex_period)
     if c.ex_period == "day":
@@ -57,7 +64,8 @@ def period_heading(c):
 
 
 def budget_card(c):
-    """每月預算卡片:未設定時是虛線提示,設定後顯示本月還能花多少"""
+    """每月預算卡片:未設定時是虛線提示,設定後顯示本月還能花多少
+    Monthly budget card: a dashed "set a budget" button when unset, otherwise how much is left."""
     t = c.t
     budget = c.settings.get("monthly_budget") or 0
     if not budget:
@@ -65,8 +73,8 @@ def budget_card(c):
                 f'<span style="flex:1"><b>{esc(t("budget_cta"))}</b><small>{esc(t("budget_cta_sub"))}</small></span>'
                 f'<span class="chev">›</span></button>')
     spent = c.ex_summary["month"]["expense"]
-    left = budget - spent
-    pct = min(100, spent / budget * 100)
+    left = budget - spent                         # 負的 = 超支 / negative = over budget
+    pct = min(100, spent / budget * 100)          # 進度條最多 100% / the bar stops at 100%
     lang = t.lang
     status = t("budget_left", smart(left, lang)) if left >= 0 else t("budget_over", smart(-left, lang))
     return (f'<button class="budget-card {"over" if left < 0 else ""}" data-act="go" data-arg="budget">'
@@ -77,7 +85,7 @@ def budget_card(c):
 
 @screen("budget", tab="expense")
 def budget(c, p):
-    """設定每月預算"""
+    """設定每月預算 / Set the monthly budget."""
     t = c.t
     value = c.settings.get("monthly_budget") or ""
     clear = (f'<button class="btn soft" data-act="clearBudget">{esc(t("budget_clear"))}</button>' if value else "")
@@ -90,7 +98,7 @@ def budget(c, p):
 
 @screen("categories", tab="expense")
 def categories(c, p):
-    """管理自訂支出類別"""
+    """管理自訂支出類別 / Manage custom expense categories."""
     t = c.t
     custom = c.cats.custom
     rows = "".join(
@@ -108,13 +116,17 @@ def categories(c, p):
 
 @screen("expense", tab="expense")
 def expense_screen(c, p):
-    """Expense 分頁:總支出卡片、預算、類別篩選、收支清單"""
+    """Expense 分頁:總支出卡片、預算、類別篩選、收支清單
+    Expense tab: total spending card, budget, category filter, list of entries."""
     t = c.t
-    s = c.ex_summary[c.ex_period]
+    s = c.ex_summary[c.ex_period]                 # 目前期間的統計 / totals for the current period
     shown_parts = cat_parts(c, s["categories"])
+    # 甜甜圈圖旁邊的小圖例(最多 6 個)/ the small legend next to the donut (at most 6)
     legend = "".join(
         f'<div class="r"><i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
         f'{esc(c.cat(x["key"]))}<b>$&nbsp;{short(x["value"], t.lang)}</b></div>' for x in shown_parts[:6])
+    # 類別篩選:All、內建三類、自訂類別、Others,最後是「＋ 新增」
+    # Category filter: All, the 3 built-in, custom ones, Others, then "+ Add"
     chip_icons = [("all", f'<img class="ico" src="{IMG}icon-all.svg" alt="">'),
                   ("Food", exp_glyph("Food")),
                   ("Transport", exp_glyph("Transport")),
@@ -126,6 +138,8 @@ def expense_screen(c, p):
     chips += (f'<button class="chip5 add" data-act="go" data-arg="categories"><span class="plus">＋</span>'
               f'<span class="lbl">{esc(t("add_category"))}</span></button>')
 
+    # 每筆收支一列;收入前面是 +,支出前面是 $
+    # One row per entry; income shows "+", spending shows "$"
     rows = []
     for e in period_entries(c):
         note = f' &nbsp;•&nbsp; {esc(e["note"])}' if e["note"] else ""
@@ -142,6 +156,8 @@ def expense_screen(c, p):
           <span class="amt {e["kind"]}" style="font-size:{fit(sign + money(e["amount"]), 20, 104)}px">{sign}&nbsp;{money(e["amount"])}</span></button>
         <button class="trash" data-act="deleteExpenseRow" data-arg="{e["id"]}" aria-label="{esc(t("delete"))}">{TRASH_ICON}</button>
       </div>""")
+    # 沒有紀錄時 "".join(...) 是空字串,or 會改用「還沒有紀錄」
+    # With no entries "".join(...) is "", so "or" falls back to the "no entries" message
     listing = "".join(rows) or f'<p class="empty-msg">{esc(t("no_expenses"))}</p>'
     label, rng = period_heading(c)
     income = (f'<div class="note" style="margin-top:6px">'
@@ -151,6 +167,7 @@ def expense_screen(c, p):
     center = (f'<b style="font:700 {fit(center_num, 18, 50)}px var(--font)">{center_num}</b>'
               f'<small style="font-size:10px;color:var(--muted)">{esc(t("total"))}</small>')
     big = "$" + smart(s["expense"], t.lang, limit=7)
+    # 排序方向:由舊到新時把排序圖示上下翻轉 / oldest-first flips the sort icon upside down
     flip = "transform:scaleY(-1)" if c.ex_asc else ""
 
     return f"""<div class="screen tight"><section class="exp-wrap">
@@ -175,7 +192,8 @@ def expense_screen(c, p):
 
 @screen("stats", tab="expense")
 def stats(c, p):
-    """Statistics 頁:目前期間的總支出與各類別明細"""
+    """Statistics 頁:目前期間的總支出與各類別明細
+    Statistics page: total spending for the current period and the per-category breakdown."""
     t = c.t
     s = c.ex_summary[c.ex_period]
     parts = cat_parts(c, s["categories"])
@@ -200,8 +218,8 @@ def stats(c, p):
 
 @screen("expenseForm", tab="expense", form=True)
 def expense_form(c, p):
-    """新增 / 編輯收支的表單"""
-    t, d = c.t, c.cats.normalize(c.draft)      # 切換收入 / 支出後,類別要在對應的清單裡
+    """新增 / 編輯收支的表單 / The add / edit entry form."""
+    t, d = c.t, c.cats.normalize(c.draft)      # 切換收入 / 支出後,類別要在對應的清單裡 / after income↔expense the category must be in the right list
     kind = d.get("kind", "expense")
     delete = (f'<button class="btn danger" data-act="deleteExpense">{esc(t("delete_expense"))}</button>'
               if p.get("id") else "")
@@ -226,29 +244,36 @@ def expense_form(c, p):
 
 @form
 class ExpenseForm(Form):
-    """收支表單:草稿、存檔、存完回到 Expense 分頁並顯示金額"""
+    """收支表單:草稿、存檔、存完回到 Expense 分頁並顯示金額
+    Entry form: draft, save, then back to the Expense tab with the amount in a toast."""
     kind, tab, records = "expense", "expense", "expenses"
     fields = ("title", "amount", "kind", "category", "date", "time", "note")
 
     def draft(self, c, record):
+        """表單一開始的內容 / Starting form values."""
         if record:
             return {k: record[k] for k in self.fields}
         # 新收支:預設 Expense 正在看的那天;是今天才自動帶入現在時間
+        # New entry: defaults to the day Expense is showing; the current time is filled in only for today
         now = str(c.ui.get("now") or "") if c.ex_ref == c.day else ""
         return {"title": "", "amount": "", "kind": "expense", "category": "Food", "date": c.ex_ref,
                 "time": now, "note": ""}
 
     def payload(self, c, draft):
         # 和表單畫面一樣:類別不在收入 / 支出的清單裡就換成第一個
+        # Same as the form screen: if the category isn't in the income / expense list, use the first one.
+        # super().payload(...) = 呼叫父類別 Form 的 payload / call the parent class Form's payload
         return super().payload(c, c.cats.normalize(dict(draft)))
 
     def save(self, item_id, payload):
+        """有 id 就更新,沒有就新增 / Update if there's an id, otherwise add."""
         return db.update_expense(item_id, payload) if item_id else db.add_expense(payload)
 
     def delete(self, item_id):
         db.delete_expense(item_id)
 
     def after_save(self, c, item_id, saved):
+        """回到 Expense 並顯示提示 / Back to Expense with a toast."""
         if item_id:
             return next_step(self.tab, "expense_updated")
         return next_step(self.tab, "expense_added", {"amount": money(saved["amount"])})

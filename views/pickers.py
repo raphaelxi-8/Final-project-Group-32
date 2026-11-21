@@ -1,4 +1,6 @@
-"""共用的選擇畫面:類別清單、月曆(任務 / 支出 / 日記都會用到)。"""
+"""共用的選擇畫面:類別清單、月曆(任務 / 支出 / 日記都會用到)。
+Shared picker screens: the category list and the month calendar (used by tasks,
+expenses and journals)."""
 
 import calendar
 from datetime import date
@@ -8,6 +10,8 @@ import categories as cats
 from .ui import esc, fmt_date, month_name, pressed, screen, title_row
 
 
+# 選擇清單的種類 → (草稿裡要填的欄位, 標題, 產生選項的函式)
+# Picker kind → (draft field it fills, title key, function that returns the options)
 PICKERS = {
     "taskCategory": ("category", "task_category_title", lambda c: cats.TASK),
     "expenseCategory": ("category", "expense_category_title", lambda c: c.cats.options(c.draft.get("kind"))),
@@ -16,7 +20,9 @@ PICKERS = {
 
 @screen("pick")
 def pick(c, p):
-    """選項清單(設計稿:任務類別 / 支出類別)"""
+    """選項清單(設計稿:任務類別 / 支出類別)
+    A list of options (in the design: task category / expense category).
+    Tapping one runs "pickValue" in app.js, which writes it into the draft and goes back."""
     field, title, options = PICKERS.get(p.get("kind"), PICKERS["taskCategory"])
     current = c.draft.get(field)
     items = "".join(
@@ -29,18 +35,22 @@ def pick(c, p):
 
 @screen("calendar")
 def calendar_screen(c, p):
-    """月曆(設計稿:Calendar / Expense calendar),有紀錄的日子下方有小圓點"""
+    """月曆(設計稿:Calendar / Expense calendar),有紀錄的日子下方有小圓點
+    Month calendar (in the design: Calendar / Expense calendar); days with records get a dot."""
     t = c.t
     is_exp = p.get("kind") == "expense"
-    ym = c.cal_month
+    ym = c.cal_month                                               # "YYYY-MM"
     year, month = int(ym[:4]), int(ym[5:7])
-    first_weekday = (date(year, month, 1).weekday() + 1) % 7      # 0 = Sunday
-    days_in = calendar.monthrange(year, month)[1]
+    first_weekday = (date(year, month, 1).weekday() + 1) % 7      # 1 號是星期幾,0 = 星期日 / weekday of the 1st, 0 = Sunday
+    days_in = calendar.monthrange(year, month)[1]                 # 這個月幾天 / days in this month
+    # 每天有幾筆紀錄 / how many records each day has
     counts = {}
     for item in c.data["expenses"] if is_exp else c.data["journals"]:
         if item["date"].startswith(ym):
             counts[item["date"]] = counts.get(item["date"], 0) + 1
 
+    # 格子:第一列是星期,再補空格讓 1 號對到正確的星期,最後是每一天
+    # Grid cells: weekday names first, then blanks so the 1st lands on the right weekday, then each day
     cells = ["".join(f'<div class="dow">{w}</div>' for w in t("weekdays"))]
     cells += ["<div></div>"] * first_weekday
     for d in range(1, days_in + 1):

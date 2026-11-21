@@ -1,17 +1,23 @@
 """Trackly 後端:用 Flask 提供介面(由 views/ 產生畫面)與資料 API。
+Trackly backend: Flask serves the screens (built by views/) and the data API.
+
 執行方式:python app.py   然後用瀏覽器開啟 http://127.0.0.1:5050
+How to run: python app.py   then open http://127.0.0.1:5050 in a browser.
 
 網址一覽(每個路由只轉手給 views 或 db,真正的工作不在這裡):
-    GET  /                 整個 App 的外框        → views.shell
-    POST /ui/render        畫一個畫面(回傳 HTML)  → views.render
-    POST /ui/draft         表單一開始的內容        → views.initial_draft
-    POST /ui/submit        表單存檔,回傳下一步    → views.submit(表單模組,例如 ExpenseForm)
-    POST /ui/delete        刪除一筆紀錄           → views.delete
-    GET  /photos/<檔名>     日記照片、頭像
-    /api/...               資料的讀寫,一律 JSON   → db.py(詳細欄位見 API.md)
+URL map (each route just hands off to views or db; the real work happens there):
+    GET  /                 整個 App 的外框 / the outer app page        → views.shell
+    POST /ui/render        畫一個畫面(回傳 HTML)/ draw one screen     → views.render
+    POST /ui/draft         表單一開始的內容 / starting form values     → views.initial_draft
+    POST /ui/submit        表單存檔,回傳下一步 / save a form           → views.submit(表單模組 / form module, e.g. ExpenseForm)
+    POST /ui/delete        刪除一筆紀錄 / delete one record           → views.delete
+    GET  /photos/<檔名>     日記照片、頭像 / journal photos and avatar
+    /api/...               資料的讀寫,一律 JSON / data read-write, always JSON → db.py(詳細欄位見 / fields in API.md)
 
 錯誤處理:db.py 檢查輸入,錯了 raise ValueError → 400;找不到紀錄 NotFoundError → 404。
 回應都是 {"error": "訊息"},手機端會顯示成提示。
+Errors: db.py checks the input and raises ValueError → 400; a missing record raises
+NotFoundError → 404. The reply is always {"error": "message"}, shown as a toast on the phone.
 """
 from flask import Flask, jsonify, request, send_from_directory
 
@@ -19,13 +25,19 @@ import db
 import views
 
 # static/ 裡的 api.js、app.js、圖示等檔案會在 /static/... 提供
+# Files in static/ (api.js, app.js, icons...) are served at /static/...
 app = Flask(__name__, static_folder="static", static_url_path="/static")
-app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024   # 上傳上限 16 MB
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024   # 上傳上限 16 MB / upload limit 16 MB
+# 啟動時建立資料表(已經有的話就沿用,並補上新欄位)
+# Create the database tables on start-up (existing ones are kept and get any new columns)
 db.init_db()
 
 
 def body():
-    """請求的 JSON 內容;一定要是物件 {...}"""
+    """請求的 JSON 內容;一定要是物件 {...}
+    The request's JSON body; it must be an object {...}, otherwise it's a 400 error."""
+    # silent=True:格式錯誤時回傳 None,而不是直接丟出錯誤
+    # silent=True: return None for bad JSON instead of raising straight away
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         raise ValueError("Invalid request")
@@ -33,6 +45,9 @@ def body():
 
 
 # ---------- 錯誤處理:一律回傳 JSON,畫面上會用提示訊息顯示 ----------
+# ---------- Error handlers: always reply with JSON; the app shows it as a toast ----------
+# @app.errorhandler(X):程式任何地方丟出 X 時,Flask 會改呼叫這個函式來回應
+# @app.errorhandler(X): whenever X is raised anywhere, Flask calls this function to build the reply
 @app.errorhandler(ValueError)
 def bad_request(e):
     return jsonify(error=str(e)), 400
@@ -45,10 +60,13 @@ def not_found(e):
 
 @app.errorhandler(413)
 def too_large(e):
+    # 413 = 上傳超過 MAX_CONTENT_LENGTH / upload bigger than MAX_CONTENT_LENGTH
     return jsonify(error="Upload is too large"), 413
 
 
-# ---------- 頁面與照片 ----------
+# ---------- 頁面與照片 / Pages and photos ----------
+# @app.get("/x") 的意思:瀏覽器 GET /x 時執行下面的函式,回傳值就是回應內容
+# @app.get("/x") means: when the browser does GET /x, run this function; its return value is the reply
 @app.get("/")
 def index():
     return views.shell()
@@ -56,14 +74,16 @@ def index():
 
 @app.post("/ui/render")
 def ui_render():
-    """app.js 要求畫某個畫面:回傳 HTML 與目前的主題、語言等資訊"""
+    """app.js 要求畫某個畫面:回傳 HTML 與目前的主題、語言等資訊
+    app.js asks for a screen: reply with its HTML plus the current theme, language, etc."""
     data = body()
     return jsonify(views.render(data.get("screen"), data.get("params"),
                                 data.get("ui"), data.get("draft")))
 
 
 def record_id(data, required=False):
-    """請求裡的紀錄 id:整數,或(不是必填時)null = 新增"""
+    """請求裡的紀錄 id:整數,或(不是必填時)null = 新增
+    The record id in a request: an integer, or (when not required) null meaning "new record"."""
     item_id = data.get("id")
     if not (isinstance(item_id, int) or (item_id is None and not required)):
         raise ValueError("Invalid id")
@@ -72,48 +92,58 @@ def record_id(data, required=False):
 
 @app.post("/ui/draft")
 def ui_draft():
-    """新增 / 編輯表單一開始的內容"""
+    """新增 / 編輯表單一開始的內容
+    The starting values for an add / edit form."""
     data = body()
     return jsonify(views.initial_draft(data.get("kind"), record_id(data), data.get("ui")))
 
 
 @app.post("/ui/submit")
 def ui_submit():
-    """表單按「儲存」:存檔並回傳接下來要做的事(回到哪個分頁、顯示哪個提示)"""
+    """表單按「儲存」:存檔並回傳接下來要做的事(回到哪個分頁、顯示哪個提示)
+    "Save" on a form: store it and reply with what happens next (which tab, which toast)."""
     data = body()
     return jsonify(views.submit(data.get("kind"), record_id(data), data.get("draft"), data.get("ui")))
 
 
 @app.post("/ui/delete")
 def ui_delete():
-    """刪除一筆紀錄(表單上的刪除鈕或列表那一列的垃圾桶)"""
+    """刪除一筆紀錄(表單上的刪除鈕或列表那一列的垃圾桶)
+    Delete one record (the form's delete button, or the bin icon on a list row)."""
     data = body()
     return jsonify(views.delete(data.get("kind"), record_id(data, required=True), data.get("where")))
 
 
 @app.get("/photos/<path:name>")
 def photo(name):
+    # send_from_directory 只會給 PHOTO_DIR 裡的檔案,不能用 ../ 跑到別的資料夾
+    # send_from_directory only serves files inside PHOTO_DIR; "../" can't escape it
     return send_from_directory(db.PHOTO_DIR, name)
 
 
-# ---------- API ----------
+# ---------- API(每個都只是呼叫 db.py)/ API (each one just calls db.py) ----------
 @app.get("/api/data")
 def api_data():
-    """一次回傳畫面需要的所有資料(含日/週/月統計)"""
+    """一次回傳畫面需要的所有資料(含日/週/月統計)
+    Everything the screens need in one reply (including day/week/month totals)."""
     return jsonify(db.get_all(request.args.get("day")))
 
 
 @app.get("/api/summary")
 def api_summary():
+    """只有統計數字 / Just the totals."""
     return jsonify(db.summary_all(request.args.get("day")))
 
 
-# 記帳(收入 / 支出)
+# 記帳(收入 / 支出)/ Money (income / expenses)
+# 201 = 「已建立」的狀態碼 / 201 is the "created" status code
 @app.post("/api/expenses")
 def create_expense():
     return jsonify(db.add_expense(body())), 201
 
 
+# <int:expense_id>:網址的這一段必須是整數,會當作參數傳進函式
+# <int:expense_id>: this part of the URL must be a whole number and is passed into the function
 @app.put("/api/expenses/<int:expense_id>")
 def edit_expense(expense_id):
     return jsonify(db.update_expense(expense_id, body()))
@@ -125,7 +155,7 @@ def remove_expense(expense_id):
     return jsonify(ok=True)
 
 
-# Check List
+# Check List(待辦事項 / to-do items)
 @app.post("/api/tasks")
 def create_task():
     return jsonify(db.add_task(body())), 201
@@ -138,6 +168,7 @@ def edit_task(task_id):
 
 @app.post("/api/tasks/<int:task_id>/toggle")
 def flip_task(task_id):
+    """打勾 / 取消打勾 / Tick or untick a task."""
     return jsonify(db.toggle_task(task_id))
 
 
@@ -147,7 +178,7 @@ def remove_task(task_id):
     return jsonify(ok=True)
 
 
-# Journal
+# Journal(日記)
 @app.post("/api/journals")
 def create_journal():
     return jsonify(db.add_journal(body())), 201
@@ -164,7 +195,7 @@ def remove_journal(journal_id):
     return jsonify(ok=True)
 
 
-# 心情、設定、重設
+# 心情、設定、重設 / Mood, settings, reset
 @app.post("/api/mood")
 def api_mood():
     data = body()
@@ -178,10 +209,15 @@ def api_settings():
 
 @app.post("/api/reset")
 def api_reset():
+    """刪掉所有資料,回到剛安裝的樣子 / Wipe all data, back to a fresh install."""
     db.reset_all()
     return jsonify(ok=True)
 
 
+# 只有直接執行 python app.py 時才會跑這段(被 import 時不會,例如測試或手機 App)
+# This only runs for "python app.py" directly (not when imported, e.g. by tests or the phone app)
 if __name__ == "__main__":
     print("Trackly is running -> http://127.0.0.1:5050  (Ctrl+C to stop)")
+    # host="0.0.0.0":讓同一個 Wi-Fi / 熱點上的手機也連得到
+    # host="0.0.0.0": lets phones on the same Wi-Fi / hotspot connect too
     app.run(host="0.0.0.0", port=5050, debug=False)
