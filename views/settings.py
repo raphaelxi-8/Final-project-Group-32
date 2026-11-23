@@ -149,5 +149,4 @@ def about(c, p):
       <div style="text-align:center"><img src="{IMG}panda-small.png" alt="" style="width:100px;height:60px;object-fit:cover;margin:60px auto 50px;border-radius:6px">
         <h2 style="font:700 34px var(--font);margin:0 0 12px">Trackly</h2>
         <p style="font:400 17px var(--font);margin:0 0 40px">{esc(t("tagline"))}</p></div>
-      <p class="note">{esc(t("about_text"))}</p><p class="note" style="margin-bottom:40px">{nl(t("about_more"))}</p>
-      <button class="btn soft" style="font-weight:700;font-family:var(--font)" data-act="previewLoading">{esc(t("preview_loading"))}</button></div>"""
+      <p class="note">{esc(t("about_text"))}</p><p class="note" style="margin-bottom:40px">{nl(t("about_more"))}</p></div>"""
