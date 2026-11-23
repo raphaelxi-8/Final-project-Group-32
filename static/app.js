@@ -343,6 +343,7 @@
       setRoot(saved.tutorial_done ? "home" : "welcome");
       render();
     },
+    previewLoading: () => showLoading(1800),
     replayTutorial: () => tutGo(0),
     startTutorial: () => tutGo(0),
     skipTutorial: () => endTutorial(false),
@@ -528,6 +529,12 @@
   });
 
   // ---------- 開始 / start ----------
+  // 載入畫面(熊貓 + 進度條)顯示 ms 毫秒 / show the loading screen for ms milliseconds
+  function showLoading(ms) {
+    const el = $("#loading");
+    el.hidden = false;
+    return new Promise((r) => setTimeout(() => { el.hidden = true; r(); }, ms));
+  }
   /** 第一次開啟(或刪除所有資料後):先輸入自己的名字
    *  First launch (or after deleting all data): pick your own name before anything else. */
   async function askName() {

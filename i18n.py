@@ -176,6 +176,7 @@ ZH = {
     "tagline": "Small steps, big growth.",
     "about_text": "用待辦、記帳與日記，陪伴每一小步。",
     "about_more": "資料儲存在執行 Trackly 的電腦上（trackly.db）。\n照片存放在 photos/ 資料夾。",
+    "preview_loading": "Preview loading state",
     # ---- common / messages ----
     "saved": "已儲存",
     "deleted": "已刪除",
