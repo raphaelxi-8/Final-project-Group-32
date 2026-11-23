@@ -453,12 +453,25 @@ input.box {
 #loading .track i { display: block; height: 100%; width: 25%; background: var(--accent); animation: load 1.2s ease-in-out infinite; }
 @keyframes load { 0% { margin-left: -25%; } 100% { margin-left: 100%; } }
 
-.tut-ring { outline: 2px solid var(--ink) !important; outline-offset: 2px; border-radius: 22px; position: relative; z-index: 31; }
-.tut-ring.pulse { animation: pulse .6s ease-in-out 3; }
-@keyframes pulse { 50% { outline-offset: 8px; } }
+/* spotlight: a box over the target; its huge shadow dims the rest of the screen */
+#tut-spot {
+  position: fixed; z-index: 32; pointer-events: none; border-radius: 22px;
+  transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease;
+}
+#tut-spot { box-shadow: 0 0 0 200vmax rgba(18, 12, 38, .62); }
+/* tour mode: the app can't be tapped, only the tutorial card */
+.touring #scroller, .touring #tabs { pointer-events: none; }
+#tut-spot::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 14px 4px var(--accent), inset 0 0 10px 1px var(--accent);
+  animation: tut-glow 1.4s ease-in-out infinite;
+}
+@keyframes tut-glow { 50% { opacity: .45; transform: scale(1.04); } }
 #tutorial {
   position: fixed; z-index: 35; left: 50%; transform: translateX(-50%);
   bottom: calc(var(--nav-h) + 14px + env(safe-area-inset-bottom));
+  transition: top .25s ease, bottom .25s ease;
   width: calc(100% - 32px); max-width: 276px; margin-left: 50px;
   background: var(--card); border: 2px solid var(--accent); border-radius: 22px; padding: 14px 10px 10px 12px;
 }
@@ -591,7 +604,9 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 .sticky-note .more { align-self: flex-end; font-size: 11px; color: #766c91; }
 
 /* ---- tutorial: dashed highlight, completion screen ---- */
-.tut-ring { outline: 2px dashed var(--accent) !important; outline-offset: 3px; }
+/* target sits in the lower half → card moves to the top so it never covers it */
+#tutorial.top { bottom: auto; top: calc(14px + env(safe-area-inset-top)); }
+@media (prefers-reduced-motion: reduce) { #tut-spot, #tut-spot::after { animation: none !important; transition: none; } }
 #tutorial { border-color: var(--accent); box-shadow: 0 16px 40px rgba(60, 40, 140, .25); }
 .tut-done { text-align: center; padding-top: 10px; }
 .tut-done .confetti { font-size: 26px; letter-spacing: 6px; margin-bottom: 8px; }

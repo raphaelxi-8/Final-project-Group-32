@@ -381,8 +381,7 @@
     ev.stopPropagation();
     const name = el.dataset.act, fn = ACTIONS[name];
     if (!fn) return;
-    // 做完後告訴教學「這個動作做了」/ afterwards, tell the tutorial which action happened
-    Promise.resolve(fn(el.dataset.arg)).then(() => tutAfter(name)).catch(() => {});
+    Promise.resolve(fn(el.dataset.arg)).catch(() => {});
   });
   // 在輸入框按 Enter = 按旁邊的按鈕 / Enter in an input = press the button next to it
   document.addEventListener("keydown", (ev) => {
@@ -441,19 +440,19 @@
   }
 
   // ---------- 新手教學 / tutorial ----------
-  // 教學 8 步;做了那一步的動作就自動到下一步
-  // The 8 tutorial steps; doing a step's action moves on by itself
-  // screen:在哪個畫面 / where the step happens · target:要框起來的東西 / what gets the outline
-  // wait:完成這步的動作名 / the ACTIONS name that completes it
+  // 教學 8 步:只「看」不用按。畫面變暗、目標發光,用卡片上的「繼續」換下一步
+  // The 8 tutorial steps are a guided tour: nothing in the app can be tapped.
+  // The screen dims, the target glows, and the card's Next button moves on.
+  // screen:在哪個畫面 / where the step happens · target:要發光的東西 / what glows
   const TUT = [
-    { screen: "home", target: ".mood-row", wait: "mood" },
-    { screen: "tasks", target: "[data-act=newTask]", wait: "newTask" },
-    { screen: "taskForm", target: ".tut-name", wait: "saveTask" },
-    { screen: "tasks", target: ".task-row:not(.done) .check, .task-row .check", wait: "toggleTask" },
-    { screen: "expense", target: "[data-act=newExpense]", wait: "saveExpense" },
-    { screen: "expense", target: ".periods [data-period=week]", wait: "exPeriod" },
-    { screen: "journal", target: "[data-act=newJournal]", wait: "saveJournal" },
-    { screen: "settings", target: ".theme-row .switch", wait: "toggleTheme" },
+    { screen: "home", target: ".mood-row" },
+    { screen: "tasks", target: "[data-act=newTask]" },
+    { screen: "taskForm", target: ".tut-name" },
+    { screen: "tasks", target: ".progress-card" },
+    { screen: "expense", target: "[data-act=newExpense]" },
+    { screen: "expense", target: ".periods" },
+    { screen: "journal", target: "[data-act=newJournal]" },
+    { screen: "settings", target: ".theme-row .switch" },
   ];
   // 切到第 i 步的畫面 / go to step i's screen
   async function openStep(i) {
@@ -464,35 +463,61 @@
     return render();
   }
   async function tutGo(i) { state.tut = i; await openStep(i); }
-  /** 每個按鈕做完都會呼叫:是這一步要的動作就進到下一步
-   *  Called after every button: if it was the step's action, go to the next step. */
-  async function tutAfter(actName) {
-    if (state.tut === null || TUT[state.tut].wait !== actName) return;
-    if (state.tut === TUT.length - 1) return endTutorial(true);
-    state.tut += 1;
-    // 動作自己開的畫面(例如新增任務表單)就留著 / stay on screens the action itself opened (e.g. the new-task form)
-    if (state.isForm && TUT[state.tut].screen !== top().name) return showTutorial();
-    await openStep(state.tut);
-  }
-  // 把目標框起來,並顯示教學卡片 / outline the target and show the tutorial card
+  // 把目標框起來,並顯示教學卡片 / mark the target and show the tutorial card
   async function showTutorial() {
     const box = $("#tutorial");
+    document.documentElement.classList.toggle("touring", state.tut !== null);
     if (state.tut === null) { box.hidden = true; return; }
     const step = TUT[state.tut];
     const target = top().name === step.screen ? $(step.target, view) : null;
     if (target) { target.classList.add("tut-ring"); target.scrollIntoView({ block: "center", behavior: "smooth" }); }
     box.innerHTML = (await renderOn("tutorial", { step: state.tut })).html;
     box.hidden = false;
+    followSpot();
   }
+
+  // ---- 聚光燈:其他地方變暗,目標發光 / spotlight: the rest goes dark, the target glows ----
+  // 教學中 html 有 .touring,CSS 讓 App 本身不能點,只剩教學卡片
+  // While touring, <html> has .touring and CSS makes the app itself untappable; only the card works
+  const spot = $("#tut-spot");
+  // 每一格畫面都把聚光燈對齊目標(捲動、重畫後也跟得上)
+  // Every frame, line the spotlight up with its target (keeps up with scrolling and redraws)
+  let spotLoop = 0;
+  function followSpot() {
+    cancelAnimationFrame(spotLoop);
+    const tick = () => {
+      if (state.tut === null) { spot.hidden = true; return; }
+      const el = $(".tut-ring", view), card = $("#tutorial");
+      if (!el) {
+        spot.hidden = true;
+      } else {
+        // #app 有 transform,所以 fixed 是相對 #app 的框 / #app has a transform, so "fixed" is relative to its frame
+        const r = el.getBoundingClientRect(), app = $("#app").getBoundingClientRect(), pad = 6;
+        const top = r.top - app.top;
+        Object.assign(spot.style, {
+          left: r.left - app.left - pad + "px", top: top - pad + "px",
+          width: r.width + pad * 2 + "px", height: r.height + pad * 2 + "px",
+        });
+        spot.hidden = false;
+        // 目標在下半部 → 卡片放上面,才不會擋住 / target in the lower half → card goes on top so it doesn't cover it
+        card.classList.toggle("top", top + r.height / 2 > app.height / 2);
+      }
+      spotLoop = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
   // 結束教學(completed = 做完 / 略過),記住已經看過 / end the tutorial (completed or skipped) and remember it
   async function endTutorial(completed) {
     state.tut = null;
+    spot.hidden = true;
+    document.documentElement.classList.remove("touring");
     $("#tutorial").hidden = true;
     await API.setSettings({ tutorial_done: true }).catch(() => {});
     setRoot(completed ? "tutorialDone" : "home");
     render();
   }
-  // 教學卡片上的按鈕:返回 / 提示 / 略過 / 繼續 / buttons on the card: back / hint / skip / next
+  // 教學卡片上的按鈕:返回 / 略過 / 繼續 / buttons on the card: back / skip / next
   $("#tutorial").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-tut]");
     if (!b) return;
@@ -500,10 +525,6 @@
     if (act === "back") i > 0 ? tutGo(i - 1) : endTutorial(false);
     if (act === "skip") endTutorial(false);
     if (act === "next") i < TUT.length - 1 ? tutGo(i + 1) : endTutorial(true);
-    if (act === "hint") {
-      const t = $(".tut-ring", view);
-      if (t) { t.classList.remove("pulse"); void t.offsetWidth; t.classList.add("pulse"); }
-    }
   });
 
   // ---------- 開始 / start ----------

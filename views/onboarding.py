@@ -108,6 +108,5 @@ def tutorial_card(c, p):
             f'<img src="{IMG}panda-small.png" alt=""></div><p>{nl(text)}</p>'
             f'<div class="bar"><i style="width:{(step + 1) / TUTORIAL_STEPS * 100:.0f}%"></i></div>'
             f'<div class="acts"><button data-tut="back">{esc(t("tut_back"))}</button>'
-            f'<button data-tut="hint">{esc(t("tut_hint"))}</button>'
             f'<button data-tut="skip">{esc(t("tut_skip"))}</button>'
             f'<button class="next" data-tut="next">{esc(t("tut_done") if last else t("tut_next"))}</button></div>')

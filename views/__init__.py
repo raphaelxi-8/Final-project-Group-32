@@ -125,6 +125,7 @@ def shell():
     </div>
     <nav class="tabs" id="tabs">{tabs}</nav>
     <div id="modal-root"></div>
+    <div id="tut-spot" hidden></div>
     <div id="tutorial" hidden></div>
     <div id="toast" role="status" hidden></div>
     <div id="loading"><div class="box">
