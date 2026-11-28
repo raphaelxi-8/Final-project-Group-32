@@ -486,7 +486,6 @@ def test_expense_picker_can_add_a_category(client):
     assert 'id="category-input"' in html and 'data-act="addCategory" data-arg="pick"' in html
     income = render(client, "pick", {"kind": "expenseCategory"}, draft={"kind": "income", "category": "Salary"})["html"]
     assert "category-input" not in income                   # income has a fixed list
-    assert "category-input" not in render(client, "pick", {"kind": "taskCategory"}, draft={"category": "Study"})["html"]
 
 
 # ---------- task reminders ----------
@@ -514,3 +513,24 @@ def test_expense_chips_have_add_instead_of_others(client):
     assert ("exCat", "Others") not in chips
     keys = [arg for act, arg in chips if act == "exCat" or arg == "categories"]
     assert keys == ["all", "Food", "Transport", "Shopping", "Coffee", "categories"]
+
+
+def test_checklist_chips_have_add_instead_of_others(client):
+    client.put("/api/settings", json={"task_categories": ["Work"]})
+    client.post("/api/tasks", json={"title": "報告", "date": DAY, "start": "", "end": "", "category": "Work", "note": ""})
+    html = render(client, "tasks", ui={"day": DAY, "cl": {"date": DAY, "cat": "Work"}})["html"]
+    chips = re.findall(r'data-act="(clCat|openCats)" data-arg="([^"]+)"', html)
+    assert [arg for _, arg in chips] == ["all", "Study", "Life", "Health", "Work", "task"]
+    assert "報告" in html                                  # the Work filter shows the Work task
+
+
+def test_task_picker_offers_custom_and_add(client):
+    client.put("/api/settings", json={"task_categories": ["Work"]})
+    html = render(client, "pick", {"kind": "taskCategory"}, draft={"category": "Study"})["html"]
+    assert 'data-arg="Work"' in html and 'id="category-input"' in html
+
+
+def test_task_categories_screen(client):
+    client.put("/api/settings", json={"task_categories": ["Work"]})
+    html = render(client, "taskCategories")["html"]
+    assert "Work" in html and "任務類別" in html and 'data-act="removeCategory"' in html

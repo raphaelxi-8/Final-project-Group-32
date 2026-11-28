@@ -19,10 +19,16 @@ EXPENSE_FIXED = EXPENSE_BUILTIN + (OTHERS,)       # 不能被自訂類別重複�
 INCOME = ("Allowance", "Salary", OTHERS)
 
 
-def task_key(name):
-    """任務類別:不認得的都算 Others
-    Task category: anything unknown counts as Others."""
-    return name if name in TASK else OTHERS
+def task_key(name, custom=()):
+    """任務類別:內建或使用者自訂的照原樣,不認得的都算 Others
+    Task category: built-in or the user's own stay as they are; anything unknown counts as Others."""
+    return name if name in TASK or name in custom else OTHERS
+
+
+def task_options(custom=()):
+    """任務表單可選的類別:內建三類 + 自訂 + Others
+    The categories a task can have: the 3 built-in + the user's own + Others."""
+    return list(TASK[:-1]) + list(custom or []) + [OTHERS]
 
 
 class ExpenseCategories:

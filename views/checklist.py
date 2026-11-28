@@ -8,7 +8,7 @@ returns a string of HTML."""
 import categories as cats
 import db
 
-from .ui import (CHECK_MARK, IMG, TRASH_ICON, Form, check_box, esc, fmt_date, form, next_step, nl, pressed,
+from .ui import (CHECK_MARK, IMG, TAG_ICON, TRASH_ICON, Form, check_box, esc, fmt_date, form, next_step, nl, pressed,
     primary, screen, task_icon, title_row)
 
 
@@ -25,7 +25,7 @@ def tasks_screen(c, p):
 
     def in_cat(x, k):
         """任務 x 是否屬於類別 k("all" = 全部)/ Is task x in category k ("all" = every task)?"""
-        return k == "all" or x["category"] == k or cats.task_key(x["category"]) == k
+        return k == "all" or x["category"] == k or cats.task_key(x["category"], c.task_custom) == k
 
     shown = [x for x in day_tasks if in_cat(x, cat)]
     # 進度卡上的鼓勵文字 / the encouraging text on the progress card
@@ -36,15 +36,25 @@ def tasks_screen(c, p):
     else:
         enc = t("encourage_n", left)
 
-    # 類別篩選按鈕,右上角的數字 = 這個類別還沒完成的任務數
-    # Category filter chips; the little number = unfinished tasks in that category
+    # 類別篩選按鈕,右上角的數字 = 這個類別還沒完成的任務數。
+    # 內建三類 + 自訂類別,最後是「＋ 新增」(不放 Others,讓「新增」看得到)
+    # Category filter chips; the little number = unfinished tasks in that category.
+    # The 3 built-in + the user's own, then "+ Add" (no Others chip, so "+ Add" stays in view)
     chips = []
-    for k, icon in [("all", "icon-all.svg"), ("Study", "icon-study.svg"), ("Life", "icon-life.svg"),
-                    ("Health", "icon-health.svg"), ("Others", "icon-others.svg")]:
+    chip_icons = [("all", f'<img class="ico" src="{IMG}icon-all.svg" alt="">'),
+                  ("Study", f'<img class="ico" src="{IMG}icon-study.svg" alt="">'),
+                  ("Life", f'<img class="ico" src="{IMG}icon-life.svg" alt="">'),
+                  ("Health", f'<img class="ico" src="{IMG}icon-health.svg" alt="">')]
+    chip_icons += [(name, TAG_ICON) for name in c.task_custom]
+    for k, icon in chip_icons:
         n = sum(1 for x in day_tasks if not x["done"] and in_cat(x, k))
         count = f'<i class="count">{n}</i>' if n else ""
-        chips.append(f'<button class="chip5" data-act="clCat" data-arg="{k}" aria-pressed="{pressed(cat == k)}">'
-                     f'{count}<img class="ico" src="{IMG}{icon}" alt="">{esc(t(k))}</button>')
+        chips.append(f'<button class="chip5" data-act="clCat" data-arg="{esc(k)}" aria-pressed="{pressed(cat == k)}">'
+                     f'{count}{icon}<span class="lbl">{esc(t(k))}</span></button>')
+    chips.append(f'<button class="chip5 add" data-act="openCats" data-arg="task"><span class="plus">＋</span>'
+                 f'<span class="lbl">{esc(t("add_category"))}</span></button>')
+    # 自訂類別多了放不下五格,就改成可以左右滑 / with custom ones it won't fit five columns, so it scrolls sideways
+    chip_box = "chips-scroll" if c.task_custom else "chips5"
 
     def pill(category):
         """類別標籤的底色(CSS 變數)/ The category label's background colour (a CSS variable)."""
@@ -90,7 +100,7 @@ def tasks_screen(c, p):
         todo_html = f'<div class="list-card">{todo_rows}</div>' if todo_rows else ""
         if not shown:
             todo_html = f'<div class="list-card"><p class="empty-msg">{esc(t("no_tasks_in_cat"))}</p></div>'
-        body = (f'<div class="chips5">{"".join(chips)}</div>{banner}{todo_html}{done_html}'
+        body = (f'<div class="{chip_box}">{"".join(chips)}</div>{banner}{todo_html}{done_html}'
                 f'<button class="btn primary big" style="margin-top:18px" data-act="newTask">'
                 f'＋&nbsp; {esc(t("add_task"))}</button>')
 
@@ -113,6 +123,25 @@ def tasks_screen(c, p):
       </div>
       <div class="cl-body">{body}</div>
     </section></div>"""
+
+
+@screen("taskCategories", tab="tasks")
+def task_categories(c, p):
+    """管理自訂任務類別(和支出的一樣,只是內建類別與顏色不同)
+    Manage custom task categories (like the expense one, with task built-ins and colours)."""
+    t = c.t
+    rows = "".join(
+        f'<div class="list-row"><img class="cat-ico" style="width:28px;height:28px" src="{task_icon(name)}" alt="">'
+        f'<span style="flex:1">{esc(name)}</span>'
+        f'<button class="trash" data-act="removeCategory" data-arg="{esc(name)}" aria-label="{esc(t("remove"))}">{TRASH_ICON}</button></div>'
+        for name in c.task_custom) or f'<p class="empty-msg">{esc(t("no_custom"))}</p>'
+    builtin = "".join(f'<span class="pill" style="background:var(--pill-{k.lower()})">{esc(t(k))}</span>' for k in cats.TASK)
+    return f"""<div class="screen"><div class="form-card">{title_row(t("task_categories_title"), t.lang == "zh")}
+      <p class="note" style="margin:16px 0 10px">{nl(t("task_categories_sub"))}</p>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">{builtin}</div>
+      <div class="list-card">{rows}</div>
+      <div class="tag-custom" style="margin-top:16px"><input class="box" id="category-input" maxlength="20" placeholder="{esc(t("task_category_ph"))}">
+        <button data-act="addCategory">{esc(t("add_category"))}</button></div></div></div>"""
 
 
 @screen("taskForm", tab="tasks", form=True)

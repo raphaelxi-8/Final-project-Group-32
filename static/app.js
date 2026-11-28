@@ -280,6 +280,8 @@
       state.stack.pop(); await render(); toast("saved");
     },
     clearBudget: async () => { await API.setSettings({ monthly_budget: 0 }); state.stack.pop(); await render(); toast("saved"); },
+    // 管理類別的畫面:task = 任務類別,其他 = 支出類別 / the manage screen: task = task categories, else expense
+    openCats: (kind) => go(kind === "task" ? "taskCategories" : "categories"),
     // 新增自訂類別:讀目前的清單,加上新的再存回去
     // Add a custom category: read the current list, add the new one, save it back
     // from = "pick":從表單的類別清單新增 → 直接選它,回到表單
@@ -287,15 +289,18 @@
     addCategory: async (from) => {
       const name = $("#category-input").value.trim();
       if (!name) return;
-      const cats = (await settingsNow()).expense_categories;
-      await save(() => API.setSettings({ expense_categories: [...cats, name] }));
+      const key = catKey();
+      const cats = (await settingsNow())[key];
+      await save(() => API.setSettings({ [key]: [...cats, name] }));
       if (from === "pick") return ACTIONS.pickValue(name);
       await render(); toast("saved");
     },
     removeCategory: async (name) => {
-      const cats = (await settingsNow()).expense_categories.filter((c) => c !== name);
-      await API.setSettings({ expense_categories: cats });
+      const key = catKey();
+      const cats = (await settingsNow())[key].filter((c) => c !== name);
+      await API.setSettings({ [key]: cats });
       if (ui.ex.cat === name) ui.ex.cat = "all";
+      if (ui.cl.cat === name) ui.cl.cat = "all";
       await render(); toast("deleted");
     },
 
@@ -366,6 +371,14 @@
     skipTutorial: () => endTutorial(false),
     finishTutorialDone: () => { setRoot("home"); render(); },
   };
+
+  // 目前畫面在改哪一種類別:任務(任務類別畫面 / 任務的類別清單)或支出
+  // Which category list the current screen edits: tasks (task categories / the task picker) or expenses
+  function catKey() {
+    const t = top();
+    const task = t.name === "taskCategories" || (t.name === "pick" && t.params.kind === "taskCategory");
+    return task ? "task_categories" : "expense_categories";
+  }
 
   /** 名字 + 頭像;新選的照片用 avatar_data 送出(Python 存檔)
    *  Name + avatar; a newly picked photo is sent as avatar_data (Python saves it). */

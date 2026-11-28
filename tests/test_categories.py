@@ -53,3 +53,17 @@ def test_custom_category_cannot_reuse_a_builtin_name(client):
     for name in ("food", "Others"):
         r = client.put("/api/settings", json={"expense_categories": [name]})
         assert r.status_code == 400 and r.get_json()["error"] == "That category already exists"
+
+
+# ---------- custom task categories ----------
+def test_task_categories_setting(client):
+    r = client.put("/api/settings", json={"task_categories": ["Work"]})
+    assert r.status_code == 200 and r.get_json()["task_categories"] == ["Work"]
+    r = client.put("/api/settings", json={"task_categories": ["study"]})
+    assert r.status_code == 400 and r.get_json()["error"] == "That category already exists"
+
+
+def test_task_key_knows_custom():
+    assert cats.task_key("Work", ["Work"]) == "Work"
+    assert cats.task_key("Work") == "Others"
+    assert cats.task_options(["Work"]) == ["Study", "Life", "Health", "Work", "Others"]

@@ -367,6 +367,11 @@ class Ctx:
         """這位使用者的支出類別 / This user's expense categories."""
         return cats.ExpenseCategories(self.settings.get("expense_categories"))
 
+    @cached_property
+    def task_custom(self):
+        """這位使用者自己新增的任務類別 / This user's own task categories."""
+        return list(self.settings.get("task_categories") or [])
+
     def wd(self, iso):
         """星期幾的縮寫 / Short weekday name.
         Python's weekday() starts on Monday = 0, but the "weekdays" list starts on Sunday,

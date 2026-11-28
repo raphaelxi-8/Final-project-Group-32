@@ -670,13 +670,20 @@ def _budget(value):
     return int(value) if value == int(value) else round(value, 2)
 
 
-def _categories(value):
-    """自訂支出類別:不能空白、不能和內建或彼此重複(不分大小寫),最多 8 個
-    Custom expense categories: not empty, no repeats of built-in names or each other
+def _custom_categories(fixed):
+    """做出自訂類別的檢查函式(支出和任務共用;fixed = 不能重複用的內建名字)
+    Build the check for a custom category list (shared by expenses and tasks;
+    fixed = built-in names that can't be reused)."""
+    return lambda value: _categories(value, fixed)
+
+
+def _categories(value, fixed=categories.EXPENSE_FIXED):
+    """自訂類別:不能空白、不能和內建或彼此重複(不分大小寫),最多 8 個
+    Custom categories: not empty, no repeats of built-in names or each other
     (ignoring upper/lower case), at most 8."""
     if not isinstance(value, list):
         raise ValueError("Categories must be a list")
-    taken = {c.lower() for c in categories.EXPENSE_FIXED}
+    taken = {c.lower() for c in fixed}
     result = []
     for name in value:
         name = _text(name, "Category", 20)
@@ -732,7 +739,8 @@ SETTINGS = {
     "tutorial_done": (False, _flag("tutorial_done")),
     "font_size": ("standard", _one_of(FONT_SIZES, "Unknown font size")),
     "monthly_budget": (0, _budget),                              # 每月預算(NT$),0 = 未設定 / monthly budget, 0 = not set
-    "expense_categories": ([], _categories),                     # 使用者自己新增的支出類別 / the user's own expense categories
+    "expense_categories": ([], _custom_categories(categories.EXPENSE_FIXED)),  # 使用者自己新增的支出類別 / the user's own expense categories
+    "task_categories": ([], _custom_categories(categories.TASK)),     # 使用者自己新增的任務類別 / the user's own task categories
 }
 
 

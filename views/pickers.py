@@ -13,7 +13,7 @@ from .ui import esc, fmt_date, month_name, pressed, screen, title_row
 # 選擇清單的種類 → (草稿裡要填的欄位, 標題, 產生選項的函式)
 # Picker kind → (draft field it fills, title key, function that returns the options)
 PICKERS = {
-    "taskCategory": ("category", "task_category_title", lambda c: cats.TASK),
+    "taskCategory": ("category", "task_category_title", lambda c: cats.task_options(c.task_custom)),
     "expenseCategory": ("category", "expense_category_title", lambda c: c.cats.options(c.draft.get("kind"))),
 }
 
@@ -28,10 +28,11 @@ def pick(c, p):
     items = "".join(
         f'<button class="option" data-act="pickValue" data-arg="{esc(o)}" aria-pressed="{pressed(o == current)}">'
         f'{esc(c.cat(o))}</button>' for o in options(c))
-    # 支出類別:清單下面可以直接新增自己的類別(把 Others 再分細),新增後馬上選它
-    # Expense categories: add your own right under the list (to split up Others); it's picked right away
+    # 支出 / 任務類別:清單下面可以直接新增自己的類別(把 Others 再分細),新增後馬上選它
+    # Expense / task categories: add your own right under the list (to split up Others); it's picked right away
     add = ""
-    if p.get("kind") == "expenseCategory" and c.draft.get("kind") != "income":
+    if (p.get("kind") == "taskCategory" or
+            (p.get("kind") == "expenseCategory" and c.draft.get("kind") != "income")):
         add = (f'<label class="field-label" style="margin-top:28px">{esc(c.t("new_category"))}</label>'
                f'<div class="tag-custom"><input class="box" id="category-input" maxlength="20" '
                f'placeholder="{esc(c.t("category_ph"))}"><button data-act="addCategory" data-arg="pick">'
