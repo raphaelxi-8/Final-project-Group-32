@@ -13,7 +13,21 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <!-- 手動改時間 / 換時區:重排鬧鐘、小工具換到正確的那天
+                     clock or time zone changed: reschedule and show the right day on the widget -->
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+        <!-- 桌面上的 Check List 小工具(trackly/widget.py)/ the Check List home-screen widget -->
+        <receiver android:name="trackly.widget.ChecklistWidget" android:exported="false"
+            android:label="Check List">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/checklist_widget_info" />
+        </receiver>
+        <service android:name="trackly.widget.RowsService" android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
     </application>
 </manifest>

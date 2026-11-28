@@ -81,7 +81,7 @@ def ensure_channel(context, settings):
         context.getSystemService(NotificationManager).createNotificationChannel(channel)
 
 
-def _open_intent(context, day, code):
+def open_app_intent(context, day, code):
     """點通知 → 打開 App 的那天 Check List / Tapping it opens the app on that day's Check List."""
     intent = context.getPackageManager().getLaunchIntentForPackage(PKG)
     intent.putExtra("open", f"tasks:{day}")
@@ -98,7 +98,7 @@ def show(context, settings, notice):
     builder = Notification.Builder(context, CHANNEL) if Build.VERSION.SDK_INT >= 26 else Notification.Builder(context)
     icon = context.getResources().getIdentifier("ic_notify", "drawable", PKG)
     builder.setSmallIcon(icon).setContentTitle(notice.title).setContentText(notice.text)
-    builder.setAutoCancel(True).setContentIntent(_open_intent(context, notice.day, code))
+    builder.setAutoCancel(True).setContentIntent(open_app_intent(context, notice.day, code))
     context.getSystemService(NotificationManager).notify(code, builder.build())
 
 
@@ -130,12 +130,12 @@ def fire(context):
 
 
 def refresh_widget(context):
-    """更新桌面小工具(還沒有小工具模組時略過)/ Refresh the home-screen widget (skipped if there's no widget module yet)."""
+    """更新桌面小工具 / Refresh the home-screen widget."""
     try:
         from . import widget
-    except ImportError:
-        return
-    widget.refresh(context)
+        widget.refresh(context)
+    except Exception as e:     # noqa: BLE001 — 小工具壞了也要繼續排鬧鐘 / a broken widget must not stop the alarms
+        print(f"Trackly: widget refresh failed: {e!r}")
 
 
 class AlarmReceiver(static_proxy(BroadcastReceiver)):
@@ -146,7 +146,10 @@ class AlarmReceiver(static_proxy(BroadcastReceiver)):
         try:
             if intent.getAction() == ACTION_ALARM:
                 fire(context)
-            else:                      # 開機 / App 更新後鬧鐘會不見,要重排 / alarms are lost on boot / update
+            else:
+                # 開機 / App 更新後鬧鐘會不見;改時間 / 時區後「今天」也可能變了
+                # Alarms are lost on boot / update; after a clock / time-zone change "today" may differ too
+                refresh_widget(context)
                 schedule_next(context)
         except Exception as e:         # noqa: BLE001 — 不能讓 App 當掉 / must never crash the app
             print(f"Trackly: alarm receiver failed: {e!r}")

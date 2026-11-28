@@ -65,7 +65,7 @@ build_gradle_dependencies = [
 # Java classes; android/AndroidManifest.xml and android/res/ (permissions, receivers, notification
 # icon, widget) are merged into the app. Paths are relative to build/trackly/android/gradle/app.
 build_gradle_extra_content = """
-chaquopy.defaultConfig.staticProxy("toga_android.widgets.internal.webview", "trackly.android", "trackly.alarms")
+chaquopy.defaultConfig.staticProxy("toga_android.widgets.internal.webview", "trackly.android", "trackly.alarms", "trackly.widget")
 android.sourceSets.main.res.srcDirs += [file("../../../../../android/res")]
 android.sourceSets.debug.manifest.srcFile file("../../../../../android/AndroidManifest.xml")
 android.sourceSets.release.manifest.srcFile file("../../../../../android/AndroidManifest.xml")

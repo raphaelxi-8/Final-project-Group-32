@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 小工具的顏色(淺色);深色模式在 values-night / widget colours (light); dark mode is in values-night -->
+<resources>
+    <color name="widget_bg">#E8E4FA</color>
+    <color name="widget_ink">#39305F</color>
+    <color name="widget_muted">#7A7299</color>
+    <color name="widget_accent">#5B53C3</color>
+</resources>

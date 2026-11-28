@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 小工具:卡片 + 清單 + 空的時候的那句話 + 右下角打開 App 的圓形按鈕
+     The widget: card + list + the line shown when empty + the round open-app button bottom-right -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:padding="6dp">
+    <ListView android:id="@+id/widget_list"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:divider="@null" android:dividerHeight="0dp"
+        android:paddingBottom="44dp" android:clipToPadding="false" />
+    <TextView android:id="@+id/widget_empty"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:gravity="center" android:padding="12dp"
+        android:textColor="@color/widget_ink" android:textSize="15sp" />
+    <ImageButton android:id="@+id/widget_open"
+        android:layout_width="40dp" android:layout_height="40dp"
+        android:layout_gravity="bottom|end" android:layout_margin="8dp"
+        android:background="@drawable/widget_open_bg" android:src="@drawable/ic_open"
+        android:contentDescription="Open Trackly" />
+</FrameLayout>
