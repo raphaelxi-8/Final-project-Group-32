@@ -48,6 +48,38 @@ Other pieces:
 - **Data:** `db.py` uses SQLite tables `expenses`, `tasks`, `journals`, and a `kv` table for daily moods and all settings. Settings are described by `db.SETTINGS` (`key: (default, validator)`); add a new setting there. Replacing a photo (journal or avatar) goes through the `db._photo_swap` context manager, which removes the new file if the write fails and the old one if it succeeds. `init_db()` creates tables and migrates old databases with `_add_column` — schema changes must go through that so existing `trackly.db` files keep working. Photos are stored as files in `photos/` (from data-URL uploads, size/type-checked). Paths come from env vars `TRACKLY_DB` / `TRACKLY_PHOTOS`, defaulting to the repo dir; both are git-ignored.
 - Expense categories = builtin `Food, Transport, Shopping` + user custom categories (max 8, from settings) + `Others`; see `categories.ExpenseCategories`.
 
+## Phone app (Android): reminders and the widget
+
+`trackly/` is the BeeWare Briefcase shell (Toga WebView around the same Flask app). Android-only extras:
+- `trackly/reminders.py`: plain-Python rules, tested on the PC (`tests/test_reminders.py`).
+  - Task pings: tasks with `remind` + a start time, 30 min before, or at the start if saved later.
+  - The midday nudge at `notify_time` (default 12:00), only if today has unfinished tasks.
+  - A midnight tick.
+  - Widget rows and empty texts.
+- `trackly/alarms.py` keeps exactly one AlarmManager alarm (the next event).
+  - `AlarmReceiver` shows `due_now` notices, refreshes the widget and schedules the next one.
+  - It also reschedules on boot, app update and time/time-zone changes.
+  - `alarms.install(app)` hooks `db.on_change`, which `db.py` calls after every task / settings write.
+- `trackly/widget.py`: the Keep-style Check List home-screen widget.
+  - `ChecklistWidget` plus `RowsService`; tapping a row calls `db.complete_task`.
+- The receivers run with the app closed. Chaquopy's `PyApplication` starts Python, and the
+  receivers open the same db through `server.use_data_dir(<filesDir>/data)`.
+- `android/AndroidManifest.xml` and `android/res/` are merged into the Briefcase build through
+  `build_gradle_extra_content` in `pyproject.toml`. The same place lists the static-proxy modules.
+
+Gotchas:
+- Chaquopy `static_proxy` classes can't call the Java parent through `super()`.
+- A Python `int` put into an Intent extra becomes a Java `long`.
+- Receivers must catch everything, because an exception there kills the whole app.
+- After changing `android/` or `pyproject.toml`: `rm -rf build/trackly/android && briefcase create android`.
+  After Python changes: `briefcase build android -u` (without `-u` the old Python is packaged).
+
+Emulator testing:
+- `am force-stop` blocks all broadcasts until the app is opened again. Use HOME + `am kill` to
+  simulate "closed".
+- `adb forward` the WebView devtools socket to find the app's internal server port, then forward
+  that port to call `/api/*`.
+
 ## Tests
 
 `tests/conftest.py` sets `TRACKLY_DB`/`TRACKLY_PHOTOS` to a temp dir *before* importing `app` (which calls `db.init_db()` on import), and the `client` fixture monkeypatches `db.DB_PATH`/`PHOTO_DIR` to a fresh per-test database. Use the `client` fixture; never let tests touch the real `trackly.db`.
