@@ -144,6 +144,45 @@ def init_db():
         # Upgrade old databases: add columns that were added later (skipped if present)
         _add_column(conn, "expenses", "time", "TEXT NOT NULL DEFAULT ''")
         _add_column(conn, "journals", "tags", "TEXT NOT NULL DEFAULT ''")
+        _add_column(conn, "tasks", "remind", "INTEGER NOT NULL DEFAULT 0")
+    _move_reminder_to_noon()
+
+
+def _move_reminder_to_noon():
+    """一次性:提醒時間的預設從 20:00 改成 12:00(中午提醒)。舊版會把整份設定存起來,
+    所以存著 20:00 的手機也改成 12:00;之後使用者自己選的時間不再動。
+    One-time: the reminder time's default moved from 20:00 to 12:00 (the midday nudge).
+    The old app stored every setting, so a phone holding 20:00 moves to 12:00 too;
+    after that, whatever time the user picks is left alone."""
+    if _kv_get("notify_noon_migrated"):
+        return
+    try:
+        saved = json.loads(_kv_get("settings", "{}"))
+    except ValueError:
+        saved = {}
+    if saved.get("notify_time") == "20:00":
+        saved["notify_time"] = "12:00"
+        _kv_set("settings", json.dumps(saved, ensure_ascii=False))
+    _kv_set("notify_noon_migrated", "1")
+
+
+# ---------- 資料改變時通知 / Change hook ----------
+# 任務或設定存好之後,會呼叫這裡的每個函式(參數是 "tasks" 或 "settings")。
+# 手機 App 用它來重排提醒、更新桌面小工具;db.py 本身不知道 Android。
+# After tasks or settings are saved, every function in this list is called with
+# "tasks" or "settings". The phone app uses it to reschedule reminders and refresh
+# the home-screen widget; db.py itself knows nothing about Android.
+on_change = []
+
+
+def _changed(kind):
+    """通知所有監聽者;監聽者出錯只印出來,不影響存檔
+    Tell every listener; a listener's error is only printed, it never breaks the save."""
+    for listener in list(on_change):
+        try:
+            listener(kind)
+        except Exception as e:      # noqa: BLE001 — 提醒壞了也不能擋住存檔 / a broken reminder must not block saving
+            print(f"Trackly: on_change listener failed: {e!r}")
 
 
 def _add_column(conn, table, column, definition):
@@ -365,6 +404,8 @@ def _task_fields(d):
         end,
         _text(d.get("category"), "Category", 30),
         _text(d.get("note"), "Note", 300, required=False),
+        # 提醒要有開始時間才有意義 / a reminder needs a start time to mean anything
+        int(bool(d.get("remind")) and bool(start)),
     )
 
 
@@ -374,7 +415,7 @@ def _task_dict(row):
     return {"id": row["id"], "title": row["title"], "date": row["date"],
             "start": row["start_time"], "end": row["end_time"],
             "category": row["category"], "note": row["note"],
-            "done": bool(row["done"])}
+            "done": bool(row["done"]), "remind": bool(row["remind"])}
 
 
 def list_tasks():
@@ -388,9 +429,11 @@ def add_task(d):
     fields = _task_fields(d)
     with connect() as conn:
         cur = conn.execute(
-            "INSERT INTO tasks (title, date, start_time, end_time, category, note) "
-            "VALUES (?,?,?,?,?,?)", fields)
-        return _task_dict(_get_row(conn, "tasks", cur.lastrowid))
+            "INSERT INTO tasks (title, date, start_time, end_time, category, note, remind) "
+            "VALUES (?,?,?,?,?,?,?)", fields)
+        saved = _task_dict(_get_row(conn, "tasks", cur.lastrowid))
+    _changed("tasks")
+    return saved
 
 
 def update_task(task_id, d):
@@ -398,8 +441,10 @@ def update_task(task_id, d):
     with connect() as conn:
         _must_change(conn.execute(
             "UPDATE tasks SET title=?, date=?, start_time=?, end_time=?, "
-            "category=?, note=? WHERE id=?", fields + (task_id,)), "tasks", task_id)
-        return _task_dict(_get_row(conn, "tasks", task_id))
+            "category=?, note=?, remind=? WHERE id=?", fields + (task_id,)), "tasks", task_id)
+        saved = _task_dict(_get_row(conn, "tasks", task_id))
+    _changed("tasks")
+    return saved
 
 
 def toggle_task(task_id):
@@ -407,11 +452,24 @@ def toggle_task(task_id):
     with connect() as conn:
         # 1 - done:0 變 1、1 變 0 / 1 - done turns 0 into 1 and 1 into 0
         _must_change(conn.execute("UPDATE tasks SET done = 1 - done WHERE id = ?", (task_id,)), "tasks", task_id)
-        return _task_dict(_get_row(conn, "tasks", task_id))
+        saved = _task_dict(_get_row(conn, "tasks", task_id))
+    _changed("tasks")
+    return saved
+
+
+def complete_task(task_id):
+    """標成完成(不是切換):桌面小工具連按兩下也不會變回未完成
+    Mark as done (not a toggle), so a double tap on the widget can't undo it."""
+    with connect() as conn:
+        _must_change(conn.execute("UPDATE tasks SET done = 1 WHERE id = ?", (task_id,)), "tasks", task_id)
+        saved = _task_dict(_get_row(conn, "tasks", task_id))
+    _changed("tasks")
+    return saved
 
 
 def delete_task(task_id):
     _delete("tasks", task_id)
+    _changed("tasks")
 
 
 # ---------- 照片檔案(日記照片、頭像共用)/ Photo files (shared by journals and avatar) ----------
@@ -665,7 +723,7 @@ def _notify_time(value):
 # changes; a setting whose check is None can't be set directly.
 SETTINGS = {
     "notifications": (True, _flag("notifications")),
-    "notify_time": ("20:00", _notify_time),
+    "notify_time": ("12:00", _notify_time),
     "name": ("", lambda value: _text(value, "Nickname", 20)),     # 第一次開啟 App 時由使用者自己輸入 / typed in on first launch
     "avatar": ("panda", _one_of(AVATARS, "Unknown avatar")),     # panda / photo / custom(使用者上傳的照片 / uploaded photo)
     "avatar_photo": ("", None),                                  # 上傳的頭像檔名(放在 photos/);只能用 avatar_data 設定 / file name of the uploaded avatar; set only via avatar_data
@@ -705,6 +763,7 @@ def set_settings(d):
         # ensure_ascii=False:中文直接存,不會變成 中 這種樣子
         # ensure_ascii=False: Chinese is stored as-is instead of 中 escapes
         _kv_set("settings", json.dumps(s, ensure_ascii=False))
+    _changed("settings")
     return s
 
 
@@ -736,3 +795,5 @@ def reset_all():
     # 資料庫清完後才刪檔案 / delete the files only after the database is cleared
     for name in photos + [avatar_photo]:
         _delete_photo(name)
+    _changed("tasks")
+    _changed("settings")
