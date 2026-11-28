@@ -316,7 +316,8 @@ input.box {
 .date-nav { display: flex; gap: 9px; margin: 12px 12px 0; }
 .date-nav .arrow { width: 44px; height: 44px; border-radius: 16px; background: var(--soft); flex: none; }
 .date-nav .mid {
-  flex: 1; height: 44px; border-radius: 16px; background: var(--soft); text-align: left; padding: 0 12px;
+  flex: 1; height: 44px; border-radius: 16px; background: var(--soft); padding: 0 12px;
+  display: flex; align-items: center; justify-content: center; white-space: nowrap;
   font: 400 16px var(--font); position: relative;
 }
 .date-nav input[type=date] { position: absolute; inset: 0; opacity: 0; width: 100%; }
@@ -539,7 +540,7 @@ input.box {
 .form-card { background: var(--card); border-radius: 28px; padding: 14px 16px 22px; margin-top: 4px; border: 1px solid var(--soft); }
 .form-card .row-input { background: var(--bg); }
 .form-card .title-row h1 { font-size: 24px; }
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .row-input .cat-ico { flex: none; }
 
 /* ---- list rows: tap the row to edit, trash to delete ---- */
