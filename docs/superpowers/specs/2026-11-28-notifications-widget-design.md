@@ -15,38 +15,43 @@ day without being opened:
 
 1. **Task reminders (opt-in per task).** The task form gets a "Remind me 🔔" switch. It's off by
    default and only shown once the task has a start time. A task with the switch on gets a
-   notification at its start time, e.g. "上課：資料結構 · 09:00". Tapping it opens Trackly on the
-   Check List for that day.
+   notification **30 minutes before** its start time, e.g. "上課：資料結構 · starts at 09:00 (in
+   30 min)" (the user asked for "20–30 min before"). If a task is saved with less than 30 minutes
+   to go, it pings at the start time instead; if the start has already passed, no ping. Done
+   tasks never ping. Tapping it opens Trackly on the Check List for that day.
 2. **Midday nudge.** Once a day, at the time set in Settings → Notifications, a notification goes
    out **only if today has unfinished tasks**: "You still have 3 things to do today 💪". It stays
    quiet if there's nothing planned or everything is done. The default time changes from 20:00 to
    **12:00**. Anyone who already saved a different time keeps theirs.
 3. **Master switch.** Turning Notifications off in Settings silences everything: task pings and
    the nudge.
-4. **Check List widget.** A resizable home-screen widget (the user drags it to the size they want)
-   that lists **today's** tasks with a checkbox each.
-   - Ticking or unticking in the widget saves to the same database.
-   - Changes made in the app show up in the widget.
-   - The header shows the date and "done / total". Tapping the header or a task name opens Trackly
-     on the Check List.
-   - With no tasks it shows a short empty line ("今天還沒有任務").
-   - It switches to the new day at midnight.
+4. **Check List widget, Google Keep style** (the user's reference: Keep's single-note checklist
+   widget). A resizable home-screen widget (the user drags it to the size they want): a soft
+   rounded card in Trackly's lavender, no header, just rows of **today's unfinished tasks** with an
+   empty checkbox each, plus a small round "open Trackly" button in the bottom-right corner.
+   - Ticking a box marks the task done in the same database and **removes it from the widget**.
+     (Unticking happens in the app.)
+   - It **updates without the app being opened**: after a tick, when the day changes at
+     midnight, and whenever tasks change in the app.
+   - Tapping a task's name or the round button opens Trackly on the Check List.
+   - When nothing is left: one friendly line ("今天都完成了 🎉" / no tasks: "今天還沒有任務").
+   - Long lists scroll inside the widget.
 5. **Language.** Notifications and the widget use the language saved in Settings (zh / en).
 
 ```
-┌──────────────────────────────┐
-│ ☑ Check List   11/28 · 1 / 3 │
-│ ☑ 上課：資料結構      09:00   │
-│ ☐ 運動 30 分鐘        18:00   │
-│ ☐ 買牛奶                      │
-└──────────────────────────────┘
+╭──────────────────────────────╮
+│ ☐  運動 30 分鐘       18:00   │
+│ ☐  買牛奶                     │
+│ ☐  讀英文 20 分鐘     21:00   │
+│                         (↗)  │
+╰──────────────────────────────╯
 ```
 
 ## Non-goals
 
 - Notifications on desktop, iOS or in the browser (the `python app.py` demo).
-- Snooze, repeating tasks, reminders some minutes *before* a task, reminders for tasks without a
-  start time.
+- Snooze, repeating tasks, choosing the reminder lead time per task, reminders for tasks without
+  a start time.
 - Widgets for Expense or Journal; adding or editing tasks from the widget.
 - Push notifications from a server (everything stays on the phone).
 
@@ -98,13 +103,15 @@ day without being opened:
 
 - `next_events(tasks, settings, now)` → a sorted list of upcoming
   `(when, kind, payload)`:
-  - task pings for tasks with `remind` and `start`, not done, in the future;
+  - task pings for tasks with `remind` and `start`, not done: at start − 30 min, or at the start
+    if that moment has already passed, skipped if the start has passed;
   - the midday nudge for today/tomorrow (whether it actually notifies is decided when it fires,
     by counting unfinished tasks then);
   - a midnight "new day" tick for the widget.
 - `due_now(tasks, settings, now)` → the notifications to show for an alarm that just fired. It
   allows a few minutes of lateness so a slightly late alarm isn't lost.
-- `notification_text(...)` and `widget_rows(tasks, day)` build the text and rows using `i18n`.
+- `notification_text(...)` and `widget_rows(tasks, day)` build the text and rows using `i18n`;
+  `widget_rows` returns only unfinished tasks, sorted by start time (no time last).
 - Unit tests in `tests/test_reminders.py` (no Android needed).
 
 ### Android glue: `trackly/alarms.py` and `trackly/widget.py`
@@ -124,9 +131,11 @@ day without being opened:
     a header plus a ListView.
   - The list comes from a `static_proxy(RemoteViewsService)` whose factory (a `dynamic_proxy`)
     returns rows from `reminders.widget_rows`.
-  - Checkboxes are small ☐/☑ images, which work on every Android version (minSdk 24).
+  - Each row: an empty-checkbox image + title + start time. Images work on every Android version
+    (minSdk 24). The round "open" button is an ImageButton with the app-launch intent.
   - Taps use a pending-intent template with a fill-in `task_id`. The provider calls
-    `db.toggle_task(task_id)`, then `notifyAppWidgetViewDataChanged`.
+    `db.toggle_task(task_id)` (only if it is still unfinished, so a double tap can't undo it),
+    then `notifyAppWidgetViewDataChanged`, so the row disappears.
   - `res/xml/checklist_widget_info.xml`: `resizeMode="horizontal|vertical"`, a small minimum size,
     preview layout, `updatePeriodMillis="0"` (we refresh ourselves).
   - Light and dark colours through `values` / `values-night`.
@@ -155,6 +164,9 @@ day without being opened:
 
 ## Calls I made (check these)
 
+- Reminder lead time is 30 minutes (the user said "20–30 min"); saved later than that → ping at
+  the start time.
+- Ticked tasks leave the widget; unticking is done in the app.
 - Widget checkboxes are images rather than native checkboxes (one code path for all Android
   versions).
 - Pings only for tasks with a start time, at the start time exactly; tasks already done don't ping.
