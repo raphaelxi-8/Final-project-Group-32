@@ -147,7 +147,7 @@ class Later(dynamic_proxy(Runnable)):
         try:
             self.fn()
         except Exception as e:
-            print(f"Trackly: can't fill the cutout area: {e}")
+            print(f"Trackly: delayed step failed: {e!r}")
 
 
 def fullscreen(app, activity):

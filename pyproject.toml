@@ -59,7 +59,14 @@ build_gradle_dependencies = [
     "com.google.android.material:material:1.13.0",
     "androidx.webkit:webkit:1.15.0",       # WebView 需要
 ]
-# toga 的 WebView 與我們的選照片 / 返回鍵(trackly/android.py)都要繼承 Java 類別
+# toga 的 WebView、選照片 / 返回鍵(trackly/android.py)、提醒(alarms.py)都要繼承 Java 類別;
+# android/ 裡的 AndroidManifest.xml 與 res/(權限、接收器、通知圖示、小工具)合併進 App
+# Toga's WebView, the photo picker / back key (trackly/android.py) and reminders (alarms.py) extend
+# Java classes; android/AndroidManifest.xml and android/res/ (permissions, receivers, notification
+# icon, widget) are merged into the app. Paths are relative to build/trackly/android/gradle/app.
 build_gradle_extra_content = """
-chaquopy.defaultConfig.staticProxy("toga_android.widgets.internal.webview", "trackly.android")
+chaquopy.defaultConfig.staticProxy("toga_android.widgets.internal.webview", "trackly.android", "trackly.alarms")
+android.sourceSets.main.res.srcDirs += [file("../../../../../android/res")]
+android.sourceSets.debug.manifest.srcFile file("../../../../../android/AndroidManifest.xml")
+android.sourceSets.release.manifest.srcFile file("../../../../../android/AndroidManifest.xml")
 """

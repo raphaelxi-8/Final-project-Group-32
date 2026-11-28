@@ -119,3 +119,8 @@ def test_widget_empty_texts():
     assert reminders.widget_empty_text([task(1, done=True)], DAY, "zh") == "今天都完成了 🎉"
     assert reminders.widget_empty_text([], DAY, "en") == "No tasks today"
     assert reminders.widget_empty_text([task(1, done=True)], DAY, "en") == "All done today 🎉"
+
+
+def test_minutes_round_up_when_alarm_is_a_bit_late():
+    [notice] = reminders.due_now([task(1)], ON, datetime(2026, 11, 28, 8, 30, 0, 135000), set())
+    assert notice.text == "09:00 開始（還有 30 分鐘）"

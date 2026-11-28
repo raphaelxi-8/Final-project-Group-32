@@ -40,3 +40,22 @@ def test_pages_and_api_work(phone):
     assert urllib.request.urlopen(url + "static/app.js").status == 200
     data = json.load(urllib.request.urlopen(url + "api/data"))
     assert isinstance(data, dict)
+
+
+def test_use_data_dir_without_server(tmp_path, monkeypatch):
+    """Reminders and the widget run with the app closed: they open the same database
+    without starting Flask."""
+    monkeypatch.setenv("TRACKLY_DB", "")
+    monkeypatch.setenv("TRACKLY_PHOTOS", "")
+    monkeypatch.setattr(db, "DB_PATH", db.DB_PATH)
+    monkeypatch.setattr(db, "PHOTO_DIR", db.PHOTO_DIR)
+    server.use_data_dir(tmp_path / "app-data")
+    assert db.DB_PATH == str(tmp_path / "app-data" / "trackly.db")
+    assert db.list_tasks() == []                       # tables exist
+
+
+def test_notif_screen_warns_when_android_blocks(client, monkeypatch):
+    import views.settings
+    monkeypatch.setattr(views.settings, "notifications_blocked", lambda: True)
+    r = client.post("/ui/render", json={"screen": "notif", "params": {}, "ui": {"day": "2026-11-28"}})
+    assert "通知被 Android 擋住了" in r.get_json()["html"]

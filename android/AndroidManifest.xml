@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 和 Briefcase 產生的 AndroidManifest 合併(pyproject.toml 的 build_gradle_extra_content)。
+     Merged into the manifest Briefcase generates (see build_gradle_extra_content in pyproject.toml). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- PyApplication:App 關著時(鬧鐘、小工具)也能啟動 Python
+         PyApplication: starts Python even when the app is closed (alarms, widget) -->
+    <application android:name="com.chaquo.python.android.PyApplication" tools:replace="android:name">
+        <receiver android:name="trackly.alarms.AlarmReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

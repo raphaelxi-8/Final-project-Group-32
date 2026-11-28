@@ -127,15 +127,22 @@ def theme(c, p):
                           [("light", "🌞 " + t("light")), ("dark", "◐ " + t("dark"))], t("theme_note"))
 
 
+# Android 會把這個換成「通知權限被拒絕了嗎?」;電腦上永遠是 False
+# Android replaces this with "was the notification permission denied?"; on a PC it's always False
+notifications_blocked = lambda: False  # noqa: E731
+
+
 @screen("notif", tab="settings")
 def notif(c, p):
     """提醒時間設定 / Set the reminder time."""
     t, s = c.t, c.settings
     status = t("notif_on", s["notify_time"]) if s["notifications"] else t("notif_off")
+    blocked = (f'<p class="form-error">⚠ {esc(t("notif_blocked"))}</p>'
+               if s["notifications"] and notifications_blocked() else "")
     return f"""<div class="screen">{title_row(t("notif_title"))}
       <h2 style="font:700 22px var(--font-tc);margin:40px 0 14px">{esc(t("notif_head"))}</h2>
       <p class="note" style="margin:0">{esc(t("notif_sub"))}</p>
-      <div class="status-card">{esc(status)}</div>
+      <div class="status-card">{esc(status)}</div>{blocked}
       <label class="option" style="margin-bottom:20px">{esc(t("turn_on"))} &nbsp;·&nbsp;
         <input type="time" value="{esc(s["notify_time"])}" data-change="notifTime" style="border:0;background:none;font:inherit;outline:none"></label>
       <button class="option" data-act="notifOff">{esc(t("turn_off"))}</button></div>"""

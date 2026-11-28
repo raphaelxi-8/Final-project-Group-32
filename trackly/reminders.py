@@ -15,6 +15,7 @@ Android 那一邊(trackly/alarms.py)只要照 next_events 排鬧鐘、照 due_no
 The Android side (trackly/alarms.py) only sets alarms from next_events and shows what
 due_now returns.
 """
+import math
 from datetime import date, datetime, time, timedelta
 from typing import NamedTuple
 
@@ -97,7 +98,8 @@ def due_now(tasks, settings, now, shown):
         # 開始前 30 分鐘到開始之間都可以發(鬧鐘晚了一點也沒關係)
         # Anywhere from 30 min before up to the start (fine if the alarm was a bit late)
         if start - LEAD <= now <= start:
-            mins = int((start - now).total_seconds() // 60)
+            # 無條件進位:08:30:00.1 還是「30 分鐘」/ round up: 08:30:00.1 still says "30 min"
+            mins = math.ceil((start - now).total_seconds() / 60)
             notices.append(Notice(f"task:{x['id']}:{x['date']}T{x['start']}", x["title"],
                                   t("ping_text", x["start"], mins), x["date"]))
     today = now.date().isoformat()
