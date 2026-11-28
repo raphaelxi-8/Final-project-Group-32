@@ -166,8 +166,11 @@ def ensure_permission(app):
     """需要時跳出「允許 Trackly 傳送通知?」(只在 Android 13+,而且要在主執行緒)
     Ask "Allow Trackly to send notifications?" when needed (Android 13+ only, on the main thread)."""
     activity = app._impl.native
-    if not _blocked(activity):
+    # 每次開 App 最多問一次,不然被拒絕時每存一次就跳一次
+    # Ask at most once per app run, otherwise a refusal would re-prompt on every save
+    if getattr(app, "asked_notifications", False) or not _blocked(activity):
         return
+    app.asked_notifications = True
     from .android import Later
     app.ask_later = Later(lambda: activity.requestPermissions(["android.permission.POST_NOTIFICATIONS"], 7301))
     activity.getWindow().getDecorView().post(app.ask_later)
