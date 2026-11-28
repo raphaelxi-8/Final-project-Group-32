@@ -1,0 +1,121 @@
+"""Tests for trackly/reminders.py: when pings and the midday nudge are due, their texts,
+and the rows the home-screen widget shows. Plain Python, no Android needed."""
+from datetime import datetime
+
+from trackly import reminders
+
+DAY = "2026-11-28"
+NOW = datetime(2026, 11, 28, 8, 0)
+ON = {"notifications": True, "notify_time": "12:00", "language": "zh"}
+OFF = {**ON, "notifications": False}
+
+
+def task(id_, start="09:00", remind=True, done=False, date=DAY, title=None):
+    return {"id": id_, "title": title or f"Task {id_}", "date": date, "start": start,
+            "end": "", "category": "Study", "note": "", "done": done, "remind": remind}
+
+
+def kinds(events):
+    return [(e.when, e.kind, e.task_id) for e in events]
+
+
+def test_ping_30_min_before():
+    events = reminders.next_events([task(1)], ON, NOW)
+    assert (datetime(2026, 11, 28, 8, 30), "task", 1) in kinds(events)
+
+
+def test_ping_at_start_when_saved_late():
+    events = reminders.next_events([task(1)], ON, datetime(2026, 11, 28, 8, 45))
+    assert (datetime(2026, 11, 28, 9, 0), "task", 1) in kinds(events)
+
+
+def test_no_ping_after_start_or_without_remind_or_done():
+    tasks = [task(1, start="07:00"), task(2, remind=False), task(3, done=True), task(4, start="")]
+    assert not [e for e in reminders.next_events(tasks, ON, NOW) if e.kind == "task"]
+
+
+def test_notifications_off_silences_everything():
+    assert [e.kind for e in reminders.next_events([task(1)], OFF, NOW)] == ["midnight"]
+
+
+def test_events_sorted_and_in_future():
+    events = reminders.next_events([task(1, start="13:00"), task(2)], ON, NOW)
+    assert [e.when for e in events] == sorted(e.when for e in events)
+    assert all(e.when > NOW for e in events)
+    assert kinds(events)[:3] == [(datetime(2026, 11, 28, 8, 30), "task", 2),
+                                 (datetime(2026, 11, 28, 12, 0), "nudge", None),
+                                 (datetime(2026, 11, 28, 12, 30), "task", 1)]
+
+
+def test_next_events_includes_midnight_tick():
+    events = reminders.next_events([task(1, start="23:50")], ON, datetime(2026, 11, 28, 22, 0))
+    assert (datetime(2026, 11, 28, 23, 20), "task", 1) in kinds(events)
+    assert (datetime(2026, 11, 29, 0, 0), "midnight", None) in kinds(events)
+
+
+def test_nudge_tomorrow_after_todays_has_passed():
+    events = reminders.next_events([], ON, datetime(2026, 11, 28, 13, 0))
+    assert (datetime(2026, 11, 29, 12, 0), "nudge", None) in kinds(events)
+
+
+def test_nudge_only_with_unfinished_tasks():
+    noon = datetime(2026, 11, 28, 12, 0)
+    tasks = [task(1, start=""), task(2, start="18:00", remind=False), task(3, done=True)]
+    notices = reminders.due_now(tasks, ON, noon, set())
+    assert [(n.key, n.text) for n in notices] == [("nudge:2026-11-28", "今天還有 2 件事要做 💪")]
+    assert reminders.due_now([task(3, done=True)], ON, noon, set()) == []
+    assert reminders.due_now([], ON, noon, set()) == []
+
+
+def test_ping_text_and_key():
+    [notice] = reminders.due_now([task(1, title="上課：資料結構")], ON, datetime(2026, 11, 28, 8, 30), set())
+    assert notice.key == "task:1:2026-11-28T09:00"
+    assert notice.title == "上課：資料結構"
+    assert notice.text == "09:00 開始（還有 30 分鐘）"
+    assert notice.day == DAY
+    en = reminders.due_now([task(1)], {**ON, "language": "en"}, datetime(2026, 11, 28, 8, 50), set())
+    assert en[0].text == "Starts at 09:00 (in 10 min)"
+
+
+def test_due_now_tolerates_lateness_once():
+    late = datetime(2026, 11, 28, 8, 40)
+    [notice] = reminders.due_now([task(1)], ON, late, set())
+    assert reminders.due_now([task(1)], ON, late, {notice.key}) == []
+    assert reminders.due_now([task(1)], ON, datetime(2026, 11, 28, 9, 1), set()) == []    # already started
+
+
+def test_ping_at_start_says_now():
+    [notice] = reminders.due_now([task(1)], ON, datetime(2026, 11, 28, 9, 0), set())
+    assert notice.text == "09:00 現在開始"
+
+
+def test_late_nudge_within_15_min_only():
+    tasks = [task(1, start="")]
+    assert len(reminders.due_now(tasks, ON, datetime(2026, 11, 28, 12, 14), set())) == 1
+    assert reminders.due_now(tasks, ON, datetime(2026, 11, 28, 12, 16), set()) == []
+
+
+def test_due_now_respects_notifications_off():
+    assert reminders.due_now([task(1)], OFF, datetime(2026, 11, 28, 8, 30), set()) == []
+    assert reminders.due_now([task(1)], OFF, datetime(2026, 11, 28, 12, 0), set()) == []
+
+
+def test_rescheduling_uses_current_tasks():
+    moved = task(1, start="10:00")
+    first = [e for e in reminders.next_events([moved], ON, NOW) if e.kind == "task"][0]
+    assert first.when == datetime(2026, 11, 28, 9, 30)
+
+
+def test_widget_rows_unfinished_sorted():
+    tasks = [task(1, start="18:00"), task(2, start=""), task(3, start="09:00", done=True),
+             task(4, start="07:00"), task(5, date="2026-11-29")]
+    rows = reminders.widget_rows(tasks, DAY)
+    assert [r["id"] for r in rows] == [4, 1, 2]
+    assert rows[0] == {"id": 4, "title": "Task 4", "start": "07:00"}
+
+
+def test_widget_empty_texts():
+    assert reminders.widget_empty_text([], DAY, "zh") == "今天還沒有任務"
+    assert reminders.widget_empty_text([task(1, done=True)], DAY, "zh") == "今天都完成了 🎉"
+    assert reminders.widget_empty_text([], DAY, "en") == "No tasks today"
+    assert reminders.widget_empty_text([task(1, done=True)], DAY, "en") == "All done today 🎉"
