@@ -123,6 +123,13 @@ def task_form(c, p):
     t, d = c.t, c.draft
     delete = (f'<button class="btn danger" data-act="deleteTask">{esc(t("delete_task"))}</button>'
               if p.get("id") else "")
+    # 「提醒我」只在有開始時間時出現(開始前 30 分鐘通知)
+    # "Remind me" only shows once there's a start time (pings 30 min before it)
+    remind = ""
+    if d.get("start"):
+        remind = (f'<button class="row-input switch-row" data-act="tRemind">'
+                  f'<span style="flex:1"><b>{esc(t("remind_me"))}</b><small>{esc(t("remind_hint"))}</small></span>'
+                  f'<span class="switch" role="switch" aria-checked="{pressed(bool(d.get("remind")))}"><i></i></span></button>')
     return f"""<div class="screen"><div class="form-card">
       {title_row(t("edit_task_title") if p.get("id") else t("new_task_title"))}
       <p class="note" style="margin:6px 0 0">{esc(t("task_form_note"))}</p>
@@ -136,6 +143,7 @@ def task_form(c, p):
         <div><label class="field-label">{esc(t("end_time"))}</label>
           <label class="row-input"><input type="time" data-bind="end" value="{esc(d.get("end"))}"></label></div>
       </div>
+      {remind}
       <label class="field-label">{esc(t("category"))}</label>
       <button class="row-input" data-act="pick" data-arg="taskCategory"><img class="cat-ico" style="width:22px;height:22px" src="{task_icon(d.get("category", ""))}" alt="">{esc(c.cat(d.get("category", "")))}<span class="chev" style="margin-left:auto">›</span></button>
       <label class="field-label">{esc(t("note"))}</label>
@@ -148,14 +156,15 @@ class TaskForm(Form):
     """任務表單:草稿、存檔、存完回到 Check List 並切到那個任務的日期
     Task form: draft, save, then go back to Check List on that task's date."""
     kind, tab, records = "task", "tasks", "tasks"
-    fields = ("title", "date", "start", "end", "category", "note")
+    fields = ("title", "date", "start", "end", "category", "note", "remind")
 
     def draft(self, c, record):
         """表單一開始的內容 / Starting form values."""
         if record:
             return {k: record[k] for k in self.fields}
         # 新任務:預設是 Check List 正在看的那天 / new task: defaults to the day Check List is showing
-        return {"title": "", "date": c.cl_date, "start": "", "end": "", "category": "Study", "note": ""}
+        return {"title": "", "date": c.cl_date, "start": "", "end": "", "category": "Study", "note": "",
+                "remind": False}
 
     def save(self, item_id, payload):
         """有 id 就更新,沒有就新增 / Update if there's an id, otherwise add."""

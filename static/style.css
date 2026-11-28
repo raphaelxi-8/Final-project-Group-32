@@ -666,3 +666,7 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 /* 日記表單的日期置中 / the journal form's date sits in the middle of its box */
 .j-date input[type=date] { text-align: center; }
 .j-date input[type=date]::-webkit-date-and-time-value { text-align: center; }
+/* 任務表單的「提醒我」開關列 / the task form's "Remind me" switch row */
+.switch-row { height: auto; min-height: 56px; margin-top: 16px; padding: 8px 16px; }
+.switch-row b { display: block; font: 500 15px var(--font-tc); }
+.switch-row small { display: block; color: var(--muted); font: 400 12px var(--font-tc); margin-top: 2px; }

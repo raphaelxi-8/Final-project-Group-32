@@ -256,6 +256,8 @@
     newTask: () => openForm("task", "taskForm"),
     editTask: (id) => openForm("task", "taskForm", id),
     saveTask: () => submit("task"),
+    // 「提醒我」開關 / the "Remind me" switch
+    tRemind: () => { state.draft.remind = !state.draft.remind; state.dirty = true; render(); },
     deleteTask: () => remove("task", top().params.id, "page"),
     deleteTaskRow: (id) => remove("task", id, "row"),
     pick: (kind) => go("pick", { kind }),
@@ -416,6 +418,9 @@
   // 選了日期 / 時間 / 照片(data-change="...")/ a date, time or photo was chosen (data-change="...")
   view.addEventListener("change", async (ev) => {
     const what = ev.target.dataset.change;
+    // 任務的開始時間改了:重畫,「提醒我」才會出現 / 消失
+    // A task's start time changed: redraw so "Remind me" shows / hides
+    if (ev.target.dataset.bind === "start" && top().name === "taskForm") return render();
     if (what === "clDate" && ev.target.value) { ui.cl.date = ev.target.value; render(); }
     if (what === "notifTime" && ev.target.value) {
       await API.setSettings({ notifications: true, notify_time: ev.target.value }).catch(() => {}); render();
@@ -594,11 +599,21 @@
   // The loading screen stays at least 0.9 s so it doesn't just flash
   async function start() {
     const minWait = new Promise((r) => setTimeout(r, 900));
+    // 從通知或桌面小工具打開:?open=tasks:YYYY-MM-DD → 直接到那天的 Check List
+    // Opened from a notification or the widget: ?open=tasks:YYYY-MM-DD → that day's Check List
+    const open = new URLSearchParams(location.search).get("open") || "";
+    const m = open.match(/^tasks(?::(\d{4}-\d{2}-\d{2}))?$/);
+    if (m) { if (m[1]) ui.cl.date = m[1]; state.stack = [{ name: "tasks", params: {} }]; }
     const r = await render();
     if (r && r.needs_name) await askName();
     else if (r && !r.tutorial_done) { state.stack = [{ name: "welcome", params: {} }]; await render(); }
     await minWait;
     $("#loading").hidden = true;
   }
+  // 回到 App 時重畫(桌面小工具可能剛勾掉任務);正在填表單就不重畫
+  // Coming back to the app: redraw (the widget may have just ticked a task); not while filling in a form
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !state.isForm && state.tut === null) render();
+  });
   start();
 })();

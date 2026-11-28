@@ -487,3 +487,21 @@ def test_expense_picker_can_add_a_category(client):
     income = render(client, "pick", {"kind": "expenseCategory"}, draft={"kind": "income", "category": "Salary"})["html"]
     assert "category-input" not in income                   # income has a fixed list
     assert "category-input" not in render(client, "pick", {"kind": "taskCategory"}, draft={"category": "Study"})["html"]
+
+
+# ---------- task reminders ----------
+def task_draft(**kw):
+    d = {"title": "上課", "date": DAY, "start": "", "end": "", "category": "Study", "note": "", "remind": False}
+    d.update(kw)
+    return d
+
+
+def test_task_form_remind_switch_needs_start(client):
+    assert "tRemind" not in render(client, "taskForm", draft=task_draft())["html"]
+    html = render(client, "taskForm", draft=task_draft(start="09:00", remind=True))["html"]
+    assert 'data-act="tRemind"' in html and 'aria-checked="true"' in html
+    assert "提醒我 🔔" in html and "開始前 30 分鐘通知你" in html
+
+
+def test_notif_screen_mentions_nudge(client):
+    assert "如果還有沒做完的任務就提醒你" in render(client, "notif")["html"]

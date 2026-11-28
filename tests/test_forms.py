@@ -218,3 +218,15 @@ def test_bad_submit_is_rejected(client, payload, error):
 def test_bad_delete_is_rejected(client, payload, error):
     r = client.post("/ui/delete", json=payload)
     assert r.status_code == 400 and r.get_json() == {"error": error}
+
+
+def test_task_form_saves_remind(client):
+    draft = {"title": "上課", "date": "2026-11-18", "start": "09:00", "end": "", "category": "Study",
+             "note": "", "remind": True}
+    assert submit(client, "task", draft).status_code == 200
+    assert client.get("/api/data?day=2026-11-18").get_json()["tasks"][0]["remind"] is True
+
+
+def test_new_task_draft_has_remind_off(client):
+    draft = client.post("/ui/draft", json={"kind": "task", "ui": UI}).get_json()
+    assert draft["remind"] is False
