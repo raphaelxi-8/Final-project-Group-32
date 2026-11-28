@@ -125,14 +125,13 @@ def expense_screen(c, p):
     legend = "".join(
         f'<div class="r"><i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
         f'{esc(c.cat(x["key"]))}<b>$&nbsp;{short(x["value"], t.lang)}</b></div>' for x in shown_parts[:6])
-    # 類別篩選:All、內建三類、自訂類別、Others,最後是「＋ 新增」
-    # Category filter: All, the 3 built-in, custom ones, Others, then "+ Add"
+    # 類別篩選:All、內建三類、自訂類別,最後是「＋ 新增」(Others 不放在這裡,讓「新增」看得到)
+    # Category filter: All, the 3 built-in, custom ones, then "+ Add" (no Others chip, so "+ Add" stays in view)
     chip_icons = [("all", f'<img class="ico" src="{IMG}icon-all.svg" alt="">'),
                   ("Food", exp_glyph("Food")),
                   ("Transport", exp_glyph("Transport")),
                   ("Shopping", exp_glyph("Shopping"))]
     chip_icons += [(name, TAG_ICON) for name in c.cats.custom]
-    chip_icons += [("Others", f'<img class="ico" src="{IMG}icon-others.svg" alt="">')]
     chips = "".join(f'<button class="chip5" data-act="exCat" data-arg="{esc(k)}" aria-pressed="{pressed(c.ex_cat == k)}">'
                     f'{icon}<span class="lbl">{esc(t(k))}</span></button>' for k, icon in chip_icons)
     chips += (f'<button class="chip5 add" data-act="go" data-arg="categories"><span class="plus">＋</span>'

@@ -505,3 +505,12 @@ def test_task_form_remind_switch_needs_start(client):
 
 def test_notif_screen_mentions_nudge(client):
     assert "如果還有沒做完的任務就提醒你" in render(client, "notif")["html"]
+
+
+def test_expense_chips_have_add_instead_of_others(client):
+    client.put("/api/settings", json={"expense_categories": ["Coffee"]})
+    html = render(client, "expense")["html"]
+    chips = re.findall(r'data-act="(exCat|go)" data-arg="([^"]+)"', html)
+    assert ("exCat", "Others") not in chips
+    keys = [arg for act, arg in chips if act == "exCat" or arg == "categories"]
+    assert keys == ["all", "Food", "Transport", "Shopping", "Coffee", "categories"]
