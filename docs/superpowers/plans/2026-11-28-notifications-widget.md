@@ -300,4 +300,32 @@ modify `i18n.py` (`ERRORS_ZH` if a new message); Test `tests/test_api.py`,
 
 ## Spike notes
 
-(filled in by Task 0)
+Task 0 ran on 2026-11-28 (emulator `trackly-test`, Android 35, swiftshader).
+- **Gradle wiring works.** Lines added to `build_gradle_extra_content`, with paths relative to
+  `build/trackly/android/gradle/app`:
+  - `android.sourceSets.main.res.srcDirs += [file("../../../../../android/res")]`
+  - `android.sourceSets.debug.manifest.srcFile file("../../../../../android/AndroidManifest.xml")`,
+    plus the same for `release`
+  - static proxy modules appended to the existing `staticProxy(...)` call.
+
+  Manifest/gradle changes need `rm -rf build/trackly/android` + `briefcase create android`. Later
+  `res`/manifest edits under `android/` only need `briefcase build android`.
+- **The merged manifest** gets `android:name="com.chaquo.python.android.PyApplication"` (with
+  `tools:replace`). MainActivity's `Python.isStarted()` check means the app still launches fine.
+- **Generated Java class name = the Python module path + the class name.** For example,
+  `trackly.spike.SpikeWidget` goes in the manifest as `android:name="trackly.spike.SpikeWidget"`
+  (no package prefix).
+- **Latency.** Cold (process dead, not force-stopped): about 2.7 s wall including about 0.7 s of
+  adb overhead, with 0.076 s of Python work. Warm: 0.8 s wall, 0.005 s of work. → Python path
+  kept.
+- **Gotchas:**
+  - After `am force-stop` the package is `stopped=true` and gets NO broadcasts until it is
+    launched again (normal Android). To test "closed app", use launch → HOME → `am kill`.
+  - `adb shell am broadcast` to a non-exported receiver is silently dropped ("not exported from
+    uid"). Real widget/alarm PendingIntents come from our own uid, so receivers stay
+    `exported="false"`, except the BOOT receiver. For adb tests, broadcast via a
+    PendingIntent-free path: use `am broadcast` only on exported receivers, or check through the
+    real widget/alarm.
+  - Python `print` shows in logcat under the tag `python.stdout`.
+  - Load resources with `context.getResources().getIdentifier(name, type, pkg)`, so the R class
+    isn't needed.
