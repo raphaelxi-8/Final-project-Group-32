@@ -462,3 +462,28 @@ def test_big_amounts_are_shortened_where_space_is_tight(client):
     assert ">$1.28億</b>" in home
     client.put("/api/settings", json={"language": "en"})
     assert "$128M" in render(client, "expense")["html"]
+
+
+# ---------- journal moods / inline errors / adding a category from the picker ----------
+def test_journal_form_moods_are_faces_only(client):
+    draft = client.post("/ui/draft", json={"kind": "journal", "ui": UI}).get_json()
+    html = render(client, "journalForm", draft=draft)["html"]
+    moods = re.search(r'<div class="mood-pick">(.*?)</div>', html).group(1)
+    assert moods.count("mood-btn") == 4 and "mood-happy.svg" in moods
+    assert text_of(moods).strip() == ""                     # no words, only the faces
+    assert 'aria-label="開心"' in moods                     # the word stays for screen readers
+
+
+def test_error_is_a_small_inline_line(client):
+    html = render(client, "error", {"message": "Amount must be greater than 0"})["html"]
+    assert html.startswith('<p class="form-error"') and "無效：金額必須大於 0。" in html
+    client.put("/api/settings", json={"language": "en"})
+    assert "Invalid: Amount must be greater than 0" in render(client, "error", {"message": "Amount must be greater than 0"})["html"]
+
+
+def test_expense_picker_can_add_a_category(client):
+    html = render(client, "pick", {"kind": "expenseCategory"}, draft={"kind": "expense", "category": "Others"})["html"]
+    assert 'id="category-input"' in html and 'data-act="addCategory" data-arg="pick"' in html
+    income = render(client, "pick", {"kind": "expenseCategory"}, draft={"kind": "income", "category": "Salary"})["html"]
+    assert "category-input" not in income                   # income has a fixed list
+    assert "category-input" not in render(client, "pick", {"kind": "taskCategory"}, draft={"category": "Study"})["html"]

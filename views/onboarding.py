@@ -3,7 +3,7 @@ First launch, welcome, tutorial, the error screen and confirm pop-ups."""
 
 from i18n import translate_error
 
-from .ui import CHECK_MARK, IMG, avatar_choices, draft_avatar, esc, nl, primary, screen, state_screen
+from .ui import CHECK_MARK, IMG, avatar_choices, draft_avatar, esc, nl, primary, screen
 
 
 # ================================================================= FIRST LAUNCH / WELCOME / ERROR
@@ -41,10 +41,12 @@ def welcome(c, p):
 
 @screen("error")
 def error(c, p):
-    """「再檢查一下吧」畫面:顯示後端的錯誤訊息(中文介面會翻成中文)
-    The "Let's check again" screen: shows the backend's error message (translated in the zh UI)."""
+    """存檔失敗時,表單上的一行小字「無效:…」(不是新的一頁);中文介面會翻成中文。
+    app.js 把它放在儲存按鈕上面。
+    When a save fails: one small line "Invalid: …" on the form itself (not a new page),
+    translated in the zh UI. app.js puts it just above the save button."""
     message = translate_error(p.get("message", ""), c.t.lang)
-    return state_screen(c.t("check_again"), message, primary(c.t("error_back"), "back", extra_class="center"))
+    return f'<p class="form-error" role="alert">⚠ {esc(c.t("invalid", message))}</p>'
 
 
 @screen("tutorialDone", tab="home")

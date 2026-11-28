@@ -74,16 +74,19 @@ def journal_form(c, p):
     chosen = list(d.get("tags") or [])
     # 預設標籤 + 使用者自己加的(不重複)/ preset tags + the user's own (no repeats)
     all_tags = PRESET_TAGS + [x for x in chosen if x not in PRESET_TAGS]
-    moods = "".join(f'<button data-act="jMood" data-arg="{m}" aria-pressed="{pressed(d.get("mood") == m)}">'
-                    f'{esc(t("moods")[m])}</button>' for m in db.MOODS)
+    # 心情只顯示表情(和首頁一樣),文字放在 aria-label 給讀屏軟體
+    # Moods show only the faces (like Home); the word goes in aria-label for screen readers
+    moods = "".join(f'<button class="mood-btn" data-act="jMood" data-arg="{m}" aria-pressed="{pressed(d.get("mood") == m)}" '
+                    f'aria-label="{esc(t("moods")[m])}"><img class="ico" src="{IMG}mood-{m}.svg" alt=""></button>'
+                    for m in db.MOODS)
     tags = "".join(f'<button data-act="jTag" data-arg="{esc(x)}" aria-pressed="{pressed(x in chosen)}">{esc(x)}</button>'
                    for x in all_tags)
     thumb = draft_photo(d)
     thumb_html = f'<img class="thumb" src="{esc(thumb)}" alt="">' if thumb else ""
     return f"""<div class="screen">{title_row(t("journal_editor"))}
-      <label class="row-input" style="background:var(--soft);margin-top:16px"><input type="date" data-bind="date" value="{esc(d.get("date"))}"></label>
+      <label class="row-input j-date" style="background:var(--soft);margin-top:16px"><input type="date" data-bind="date" value="{esc(d.get("date"))}"></label>
       <label class="field-label">{esc(t("todays_mood"))}</label>
-      <div class="seg">{moods}</div>
+      <div class="mood-pick">{moods}</div>
       <input class="box" style="margin-top:16px" data-bind="title" maxlength="80" value="{esc(d.get("title"))}" placeholder="{esc(t("journal_title_ph"))}">
       <textarea class="box" style="margin-top:16px" data-bind="body" maxlength="5000" placeholder="{esc(t("journal_body_ph"))}">{esc(d.get("body"))}</textarea>
       <button class="photo-row" data-act="go" data-arg="photos">＋ {esc(t("choose_photo"))}{thumb_html}</button>

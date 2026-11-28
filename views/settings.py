@@ -87,7 +87,7 @@ def profile(c, p):
       <label class="field-label" style="margin-top:36px">{esc(t("nickname"))}</label>
       <input class="box" data-bind="name" maxlength="20" value="{esc(d.get("name"))}">
       <p class="note" style="margin:18px 0 60px">{esc(t("profile_note"))}</p>
-      {primary(t("save_changes"), "saveProfile")}</div>"""
+      <div class="form-actions" style="margin-top:0">{primary(t("save_changes"), "saveProfile")}</div></div>"""
 
 
 @screen("avatars", tab="settings")

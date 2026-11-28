@@ -112,14 +112,26 @@
     toastTimer = setTimeout(() => { el.classList.remove("show"); setTimeout(() => (el.hidden = true), 250); }, 2200);
   }
 
-  // 存檔;Python 說不行就顯示「再檢查一下吧」/ save; if Python says no, show "check again"
+  // 存檔;Python 說不行就在表單上顯示一行「無效:…」小字(不開新頁)
+  // Save; if Python says no, show a small "Invalid: …" line on the form (no new page)
   async function save(fn) {
     try {
       return await fn();
     } catch (e) {
-      if (e.status === 0) showOffline(); else go("error", { message: e.message });
+      if (e.status === 0) showOffline(); else await showInvalid(e.message);
       throw e;
     }
+  }
+  // 小字放在儲存按鈕上面;沒有儲存按鈕就放在「新增」輸入框下面,都沒有就用頂端小提示
+  // The line goes above the save button; without one, under the "add" input box; otherwise a toast
+  async function showInvalid(message) {
+    const html = (await renderOn("error", { message })).html;
+    view.querySelectorAll(".form-error").forEach((el) => el.remove());
+    const actions = $(".form-actions", view), addRow = $(".tag-custom", view);
+    if (actions) actions.insertAdjacentHTML("beforebegin", html);
+    else if (addRow) addRow.insertAdjacentHTML("afterend", html);
+    else return toast(html.replace(/<[^>]*>/g, ""));
+    $(".form-error", view).scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
   // ---------- 換畫面 / navigation ----------
@@ -268,11 +280,14 @@
     clearBudget: async () => { await API.setSettings({ monthly_budget: 0 }); state.stack.pop(); await render(); toast("saved"); },
     // 新增自訂類別:讀目前的清單,加上新的再存回去
     // Add a custom category: read the current list, add the new one, save it back
-    addCategory: async () => {
+    // from = "pick":從表單的類別清單新增 → 直接選它,回到表單
+    // from = "pick": added from the form's category list → pick it and go back to the form
+    addCategory: async (from) => {
       const name = $("#category-input").value.trim();
       if (!name) return;
       const cats = (await settingsNow()).expense_categories;
       await save(() => API.setSettings({ expense_categories: [...cats, name] }));
+      if (from === "pick") return ACTIONS.pickValue(name);
       await render(); toast("saved");
     },
     removeCategory: async (name) => {
@@ -389,7 +404,7 @@
     if (ev.key !== "Enter") return;
     if (ev.target.matches("[role=link][data-act]")) ev.target.click();
     if (ev.target.id === "tag-input") ACTIONS.jAddTag();
-    if (ev.target.id === "category-input") ACTIONS.addCategory().catch(() => {});
+    if (ev.target.id === "category-input") ACTIONS.addCategory(top().name === "pick" ? "pick" : undefined).catch(() => {});
     if (ev.target.id === "budget-input") ACTIONS.saveBudget().catch(() => {});
   });
   // 打字時:data-bind="欄位" 的輸入框內容即時寫進草稿
@@ -426,6 +441,37 @@
       render();
     }
   });
+  // ---------- 左右滑動換分頁 / swipe left / right to change tab ----------
+  // 順序和底部分頁一樣;只在五個主分頁上有效(表單、教學、確認視窗裡不行)
+  // Same order as the bottom tabs; only on the five main tabs (not in forms, the tour or pop-ups)
+  const TAB_ORDER = ["tasks", "expense", "home", "journal", "settings"];
+  // 從這些東西開始滑不算(它們自己會左右捲,或是在打字)
+  // Swipes that start on these don't count (they scroll sideways themselves, or you're typing)
+  const NO_SWIPE = ".chips-scroll, input, textarea, select";
+  let swipe = null;
+  scroller.addEventListener("touchstart", (ev) => {
+    const t = ev.touches[0];
+    swipe = ev.touches.length === 1 && !ev.target.closest(NO_SWIPE) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+  }, { passive: true });
+  scroller.addEventListener("touchend", (ev) => {
+    if (!swipe) return;
+    const t = ev.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    const quick = Date.now() - swipe.at < 600;
+    swipe = null;
+    // 要夠長、夠水平、夠快,才不會和上下捲動搞混 / long, flat and quick enough not to be mistaken for scrolling
+    if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const i = TAB_ORDER.indexOf(top().name);
+    if (i < 0 || state.stack.length > 1 || state.tut !== null || $("#modal-root").innerHTML) return;
+    const next = TAB_ORDER[i + (dx < 0 ? 1 : -1)];
+    if (!next) return;
+    // 主分頁不是表單,不用問「離開?」;畫好後新分頁從滑的方向進來
+    // A main tab isn't a form, so no "leave?" question; once drawn, the new tab slides in from that side
+    view.classList.remove("slide-left", "slide-right");
+    setRoot(next);
+    render().then(() => view.classList.add(dx < 0 ? "slide-left" : "slide-right"));
+  }, { passive: true });
+  view.addEventListener("animationend", () => view.classList.remove("slide-left", "slide-right"));
+
   // 搜尋:停止打字 0.2 秒後才請 Python 找,只更新結果那一塊
   // Search: wait until typing pauses for 0.2 s, then ask Python and refresh only the results
   let searchTimer;

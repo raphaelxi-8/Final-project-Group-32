@@ -28,9 +28,17 @@ def pick(c, p):
     items = "".join(
         f'<button class="option" data-act="pickValue" data-arg="{esc(o)}" aria-pressed="{pressed(o == current)}">'
         f'{esc(c.cat(o))}</button>' for o in options(c))
+    # 支出類別:清單下面可以直接新增自己的類別(把 Others 再分細),新增後馬上選它
+    # Expense categories: add your own right under the list (to split up Others); it's picked right away
+    add = ""
+    if p.get("kind") == "expenseCategory" and c.draft.get("kind") != "income":
+        add = (f'<label class="field-label" style="margin-top:28px">{esc(c.t("new_category"))}</label>'
+               f'<div class="tag-custom"><input class="box" id="category-input" maxlength="20" '
+               f'placeholder="{esc(c.t("category_ph"))}"><button data-act="addCategory" data-arg="pick">'
+               f'{esc(c.t("add"))}</button></div>')
     return (f'<div class="screen">{title_row(c.t(title), c.t.lang == "zh")}'
             f'<p class="note" style="margin-top:28px">{esc(c.t("pick_one"))}</p>'
-            f'<div class="options">{items}</div></div>')
+            f'<div class="options">{items}</div>{add}</div>')
 
 
 @screen("calendar")

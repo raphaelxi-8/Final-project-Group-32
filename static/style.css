@@ -11,6 +11,7 @@
   --accent-soft: #8d7bc4;  /* the original Figma purple, for bars and details */
   --accent-ink: #ffffff;
   --danger-bg: #f7dce7;
+  --danger: #c2416b;
   --line: #f4f1fc;
   --shadow-nav: 0 -3px 20px rgba(77, 51, 128, 0.07);
   --cat-food: #b6a7de;
@@ -45,6 +46,7 @@
   --accent: #8a7fe0;
   --accent-soft: #9a88d4;
   --danger-bg: #5a3346;
+  --danger: #ff9dbb;
   --line: #3a3356;
   --shadow-nav: 0 -3px 20px rgba(0, 0, 0, 0.35);
   --pill-study: #463e66;
@@ -87,7 +89,7 @@ html, body { height: 100%; overflow: hidden; }
   background: var(--bg);
 }
 /* overscroll none: a screen that fits doesn't stretch / bounce when you drag it */
-#scroller { height: 100%; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+#scroller { height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 #scroller::-webkit-scrollbar { display: none; }
 /* the banner sits right at the top edge (the app is fullscreen; it's decoration, fine beside a camera cutout) */
 .brand-header { height: 60px; position: sticky; top: 0; z-index: 5; background: var(--bg); }
@@ -269,6 +271,13 @@ input.box {
 .mood-btn { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; margin-right: 2px; }
 .mood-btn img { width: 28px; height: 28px; }
 .mood-btn[aria-pressed="true"] { background: var(--soft); }
+/* 日記表單的心情:只有表情 / journal form moods: faces only */
+.mood-pick { display: flex; justify-content: space-between; gap: 8px; }
+.mood-pick .mood-btn { flex: 1; height: 56px; border-radius: 16px; margin: 0; background: var(--soft); }
+.mood-pick .mood-btn img { width: 34px; height: 34px; }
+.mood-pick .mood-btn[aria-pressed="true"] { background: var(--accent); }
+/* 存檔失敗時的小字 / the small "invalid" text when a save fails */
+.form-error { color: var(--danger); font: 500 13px/1.4 var(--font-tc); margin: 10px 4px 0; }
 .photo-card {
   width: 100%; aspect-ratio: 337 / 285; border-radius: 16px; border: 1px solid var(--soft);
   overflow: hidden; position: relative; display: block;
@@ -646,3 +655,13 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 .trend small { white-space: normal; line-height: 1.2; }
 .legend-sm .r { gap: 4px; }
 .legend-sm .r b { flex: none; max-width: 46px; }
+
+/* 左右滑動換分頁時,新分頁從旁邊滑進來 / when swiping between tabs, the new tab slides in from the side */
+#view.slide-left { animation: slide-from-right .22s ease-out; }
+#view.slide-right { animation: slide-from-left .22s ease-out; }
+@keyframes slide-from-right { from { transform: translateX(24%); opacity: .3; } to { transform: none; opacity: 1; } }
+@keyframes slide-from-left { from { transform: translateX(-24%); opacity: .3; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #view.slide-left, #view.slide-right { animation: none; } }
+/* 日記表單的日期置中 / the journal form's date sits in the middle of its box */
+.j-date input[type=date] { text-align: center; }
+.j-date input[type=date]::-webkit-date-and-time-value { text-align: center; }
