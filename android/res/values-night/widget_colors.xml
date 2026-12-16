@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 小工具的顏色(深色模式,和 App 的深色主題一樣)/ widget colours (dark mode, like the app's dark theme) -->
 <resources>
     <color name="widget_bg">#2A2540</color>
+    <color name="widget_card">#3A3356</color>
     <color name="widget_ink">#ECE8FF</color>
     <color name="widget_muted">#AAA2C9</color>
     <color name="widget_accent">#8A7FE0</color>
+    <color name="widget_track">#463E66</color>
+    <color name="widget_progress">#9A88D4</color>
 </resources>

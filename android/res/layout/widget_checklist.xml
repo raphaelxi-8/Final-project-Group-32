@@ -1,20 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 小工具:卡片 + 清單 + 空的時候的那句話 + 右下角打開 App 的圓形按鈕
-     The widget: card + list + the line shown when empty + the round open-app button bottom-right -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 小工具:上方是標題、日期、熊貓、做完幾件 / 共幾件和進度條;下面是清單、空的時候的那句話、
+     右下角打開 App 的圓形按鈕
+     The widget: on top the title, date, panda, done / total and the progress bar; below, the list,
+     the line shown when empty, and the round open-app button bottom-right -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/widget_bg" android:padding="6dp">
-    <ListView android:id="@+id/widget_list"
-        android:layout_width="match_parent" android:layout_height="match_parent"
-        android:divider="@null" android:dividerHeight="0dp"
-        android:paddingBottom="44dp" android:clipToPadding="false" />
-    <TextView android:id="@+id/widget_empty"
-        android:layout_width="match_parent" android:layout_height="match_parent"
-        android:gravity="center" android:padding="12dp"
-        android:textColor="@color/widget_ink" android:textSize="15sp" />
-    <ImageButton android:id="@+id/widget_open"
-        android:layout_width="40dp" android:layout_height="40dp"
-        android:layout_gravity="bottom|end" android:layout_margin="8dp"
-        android:background="@drawable/widget_open_bg" android:src="@drawable/ic_open"
-        android:contentDescription="Open Trackly" />
-</FrameLayout>
+    android:orientation="vertical" android:background="@drawable/widget_bg"
+    android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="10dp" android:paddingBottom="6dp">
+
+    <!-- 標題 + 日期,右邊是熊貓 / title + date, panda on the right -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/widget_title"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Check List" android:textStyle="bold" android:singleLine="true"
+                android:textColor="@color/widget_ink" android:textSize="17sp" />
+            <TextView android:id="@+id/widget_date"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:textColor="@color/widget_muted" android:textSize="12sp" />
+        </LinearLayout>
+        <ImageView android:id="@+id/widget_panda"
+            android:layout_width="72dp" android:layout_height="44dp"
+            android:src="@drawable/widget_panda" android:scaleType="fitCenter"
+            android:contentDescription="@null" />
+    </LinearLayout>
+
+    <!-- 做完幾件 / 共幾件 Tasks ……… 還有 N 件 / done / total Tasks ……… N left -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:baselineAligned="true" android:gravity="bottom">
+        <TextView android:id="@+id/widget_done"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="0" android:textStyle="bold" android:includeFontPadding="false"
+            android:textColor="@color/widget_ink" android:textSize="39sp" />
+        <TextView android:id="@+id/widget_total"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text=" / 0" android:textStyle="bold" android:includeFontPadding="false"
+            android:textColor="@color/widget_ink" android:textSize="23sp" />
+        <TextView android:id="@+id/widget_label"
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="6dp" android:text="Tasks" android:singleLine="true"
+            android:textColor="@color/widget_muted" android:textSize="12sp" />
+        <TextView android:id="@+id/widget_left"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:background="@drawable/widget_pill"
+            android:paddingStart="9dp" android:paddingEnd="9dp" android:paddingTop="2dp" android:paddingBottom="2dp"
+            android:singleLine="true" android:textStyle="bold"
+            android:textColor="@color/widget_accent" android:textSize="12sp" />
+    </LinearLayout>
+
+    <ProgressBar android:id="@+id/widget_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="6dp"
+        android:layout_marginTop="6dp" android:layout_marginBottom="8dp"
+        android:max="100" android:progress="0" android:indeterminate="false"
+        android:progressDrawable="@drawable/widget_progress" />
+
+    <!-- 清單 + 空的時候的那句話 + 打開 App 的按鈕 / the list + the empty line + the open-app button -->
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <!-- divider 透明 = 每一列卡片之間的小空隙 / a transparent divider = the small gap between row cards -->
+        <ListView android:id="@+id/widget_list"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:divider="@android:color/transparent" android:dividerHeight="6dp"
+            android:scrollbars="none"
+            android:paddingBottom="48dp" android:clipToPadding="false" />
+        <TextView android:id="@+id/widget_empty"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center" android:padding="12dp"
+            android:textColor="@color/widget_ink" android:textSize="15sp" />
+        <ImageButton android:id="@+id/widget_open"
+            android:layout_width="40dp" android:layout_height="40dp"
+            android:layout_gravity="bottom|end" android:layout_margin="4dp"
+            android:background="@drawable/widget_open_bg" android:src="@drawable/ic_open"
+            android:contentDescription="Open Trackly" />
+    </FrameLayout>
+</LinearLayout>

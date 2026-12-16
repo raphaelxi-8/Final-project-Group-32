@@ -10,9 +10,9 @@ ON = {"notifications": True, "notify_time": "12:00", "language": "zh"}
 OFF = {**ON, "notifications": False}
 
 
-def task(id_, start="09:00", remind=True, done=False, date=DAY, title=None):
+def task(id_, start="09:00", remind=True, done=False, date=DAY, title=None, category="Study"):
     return {"id": id_, "title": title or f"Task {id_}", "date": date, "start": start,
-            "end": "", "category": "Study", "note": "", "done": done, "remind": remind}
+            "end": "", "category": category, "note": "", "done": done, "remind": remind}
 
 
 def kinds(events):
@@ -111,7 +111,7 @@ def test_widget_rows_unfinished_sorted():
              task(4, start="07:00"), task(5, date="2026-11-29")]
     rows = reminders.widget_rows(tasks, DAY)
     assert [r["id"] for r in rows] == [4, 1, 2]
-    assert rows[0] == {"id": 4, "title": "Task 4", "start": "07:00"}
+    assert rows[0] == {"id": 4, "title": "Task 4", "start": "07:00", "color": reminders.argb("#8D7BC4")}
 
 
 def test_widget_empty_texts():
@@ -124,3 +124,40 @@ def test_widget_empty_texts():
 def test_minutes_round_up_when_alarm_is_a_bit_late():
     [notice] = reminders.due_now([task(1)], ON, datetime(2026, 11, 28, 8, 30, 0, 135000), set())
     assert notice.text == "09:00 開始（還有 30 分鐘）"
+
+
+def test_argb_fits_a_java_int():
+    assert reminders.argb("#8D7BC4") == 0xFF8D7BC4 - (1 << 32)
+    assert reminders.argb("#000000") == -(1 << 24)
+    assert all(-(1 << 31) <= reminders.argb(c) < (1 << 31) for c in ("#FFFFFF", "#000000", "#5E54C4"))
+
+
+def test_task_colors_builtin_custom_and_unknown():
+    custom = ["Club", "Work"]
+    assert reminders.task_color("Study") == "#8D7BC4"
+    assert reminders.task_color("Health", custom) == "#7EA6DB"
+    assert reminders.task_color("Club", custom) == reminders.CUSTOM_DOT[0]
+    assert reminders.task_color("Work", custom) == reminders.CUSTOM_DOT[1]
+    # 被刪掉的自訂類別算 Others / a deleted custom category counts as Others
+    assert reminders.task_color("Gone", custom) == reminders.TASK_DOT["Others"]
+    many = [f"C{i}" for i in range(10)]
+    assert reminders.task_color("C9", many) == reminders.CUSTOM_DOT[1]
+
+
+def test_widget_rows_carry_category_color():
+    rows = reminders.widget_rows([task(1, category="Club"), task(2, category="Life")], DAY, ["Club"])
+    assert [r["color"] for r in rows] == [reminders.argb(reminders.CUSTOM_DOT[0]), reminders.argb("#E89BBE")]
+
+
+def test_widget_header_counts_and_progress():
+    tasks = [task(1, done=True), task(2), task(3, done=True), task(4, date="2026-11-29")]
+    zh = reminders.widget_header(tasks, DAY, "zh")
+    assert zh == {"title": "Check List", "date": "11月28日 週六", "done": "2", "total": " / 3",
+                  "label": "Tasks", "left": "還有 1 件", "progress": 66}
+    en = reminders.widget_header(tasks, DAY, "en")
+    assert (en["date"], en["left"]) == ("Sat, Nov 28", "1 left")
+
+
+def test_widget_header_without_tasks():
+    head = reminders.widget_header([], DAY, "en")
+    assert (head["done"], head["total"], head["left"], head["progress"]) == ("0", " / 0", "0 left", 0)

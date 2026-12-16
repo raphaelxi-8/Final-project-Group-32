@@ -19,10 +19,19 @@ import math
 from datetime import date, datetime, time, timedelta
 from typing import NamedTuple
 
+import categories
 from i18n import Translator
 
 LEAD = timedelta(minutes=30)        # 任務開始前多久提醒 / how long before a task starts it pings
 LATE_OK = timedelta(minutes=15)     # 中午提醒最多晚多久還發 / how late the nudge may still show
+
+# 小工具每一列左邊小圓點的顏色(比 App 的類別膠囊深一點,在淺色卡片上才看得到)
+# The colour of the small dot on each widget row (a bit deeper than the app's category pills,
+# so it shows on the light row cards)
+TASK_DOT = {"Study": "#8D7BC4", "Life": "#E89BBE", "Health": "#7EA6DB", categories.OTHERS: "#E6C35C"}
+# 自訂類別依序用的顏色,和 views/ui.py 的 CUSTOM_COLORS 一樣
+# Colours used in order for custom categories, the same as CUSTOM_COLORS in views/ui.py
+CUSTOM_DOT = ("#CBB8F0", "#B8E0D2", "#F7C9B6", "#BCD3F5", "#F2D0E8", "#D8E7B4", "#F3E1A6", "#C6C1E6")
 
 
 class Event(NamedTuple):
@@ -110,12 +119,50 @@ def due_now(tasks, settings, now, shown):
     return [n for n in notices if n.key not in shown]
 
 
-def widget_rows(tasks, day):
-    """桌面小工具的列:這天還沒完成的任務,有時間的照時間排,沒時間的放最後
-    The widget's rows: that day's unfinished tasks, timed ones by time, untimed ones last."""
+def argb(hex_color):
+    """"#RRGGBB" → Android 的顏色數字(不透明)。Java 的 int 有正負號,
+    所以超過 2^31 的要換成負數,RemoteViews.setInt 才收得下。
+    "#RRGGBB" → an Android colour number (opaque). Java's int is signed,
+    so values past 2^31 become negative, which is what RemoteViews.setInt accepts."""
+    value = 0xFF000000 | int(hex_color.lstrip("#"), 16)
+    return value - (1 << 32) if value >= 1 << 31 else value
+
+
+def task_color(category, custom=()):
+    """任務類別的顏色("#RRGGBB"):內建的有自己的顏色,自訂的照順序挑,不認得的算 Others
+    A task category's colour ("#RRGGBB"): built-in ones have their own, custom ones are picked
+    by position, unknown ones count as Others."""
+    key = categories.task_key(category, custom)
+    if key in TASK_DOT:
+        return TASK_DOT[key]
+    # % len(...):自訂類別比顏色多時從頭再用 / "%" wraps around when there are more categories than colours
+    return CUSTOM_DOT[list(custom).index(key) % len(CUSTOM_DOT)]
+
+
+def widget_rows(tasks, day, custom=()):
+    """桌面小工具的列:這天還沒完成的任務,有時間的照時間排,沒時間的放最後;
+    color 是左邊小圓點的顏色(Android 的顏色數字);custom = 使用者自訂的任務類別
+    The widget's rows: that day's unfinished tasks, timed ones by time, untimed ones last;
+    color is the row dot's colour (an Android colour number); custom = the user's own task categories."""
     rows = _unfinished_today(tasks, day)
     rows.sort(key=lambda x: (not x["start"], x["start"], x["id"]))
-    return [{"id": x["id"], "title": x["title"], "start": x["start"]} for x in rows]
+    return [{"id": x["id"], "title": x["title"], "start": x["start"],
+             "color": argb(task_color(x.get("category", ""), custom))} for x in rows]
+
+
+def widget_header(tasks, day, lang):
+    """小工具上方的文字和進度:標題、日期、做完幾件 / 共幾件、還剩幾件、進度(0–100)
+    The widget's header texts and progress: title, date, done / total, how many are left,
+    and progress (0–100)."""
+    t = Translator(lang)
+    today = [x for x in tasks if x["date"] == day]
+    done = sum(1 for x in today if x["done"])
+    total = len(today)
+    return {"title": "Check List",          # 和底部分頁一樣,兩種語言都用英文 / English in both languages, like the bottom tab
+            "date": t("widget_date", date.fromisoformat(day)),
+            "done": str(done), "total": f" / {total}", "label": t("tasks"),
+            "left": t("widget_left", total - done),
+            "progress": done * 100 // total if total else 0}
 
 
 def widget_empty_text(tasks, day, lang):

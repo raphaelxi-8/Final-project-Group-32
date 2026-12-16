@@ -1,8 +1,16 @@
-"""只在 Android 用:桌面上的 Check List 小工具(Google Keep 清單小工具的樣子)。
-Android only: the Check List home-screen widget (styled like Google Keep's checklist widget).
+"""只在 Android 用:桌面上的 Check List 小工具(Google Keep 清單小工具的樣子,配上 App 的紫色和熊貓)。
+Android only: the Check List home-screen widget (shaped like Google Keep's checklist widget,
+in the app's purple with the panda).
 
-- 一張圓角卡片,列出今天還沒完成的任務;點一列 = 完成,那一列就消失。
-  A rounded card listing today's unfinished tasks; tapping a row marks it done and it disappears.
+- 上方:標題、今天的日期、熊貓、做完幾件 / 共幾件、還剩幾件、進度條。
+  On top: the title, today's date, the panda, done / total, how many are left, a progress bar.
+- 下方一列一張柔和的小卡片,列出今天還沒完成的任務,左邊的小圓點是類別的顏色;
+  點一列 = 完成,那一列就消失。
+  Below, one soft card per row lists today's unfinished tasks, with a dot in the category's colour;
+  tapping a row marks it done and it disappears.
+- 文字、數字和顏色都由 reminders.py 算好(電腦上可以測),這裡只負責放進 RemoteViews。
+  Texts, numbers and colours all come from reminders.py (testable on a PC); this file only puts
+  them into RemoteViews.
 - 右下角的圓形按鈕打開 App 的 Check List。/ The round button bottom-right opens the app's Check List.
 - 不用打開 App 也會更新:勾掉之後、午夜(alarms.py 的鬧鐘)、App 裡改了任務(db.on_change)。
   It updates without the app open: after a tick, at midnight (the alarm in alarms.py), and when
@@ -43,20 +51,26 @@ def _cls(context, name):
 
 
 def _today_data(context):
-    """打開 App 的資料庫,回傳 (任務, 語言) / Open the app's database, return (tasks, language)."""
+    """打開 App 的資料庫,回傳 (任務, 設定) / Open the app's database, return (tasks, settings)."""
     server.use_data_dir(alarms.data_dir(context))
     import db
-    return db.list_tasks(), db.get_settings()["language"]
+    return db.list_tasks(), db.get_settings()
 
 
 def _draw(context, manager, ids):
     """畫卡片:清單、空的時候的那句話、打開 App 的按鈕、點一列就完成
     Draw the card: the list, the line shown when it's empty, the open-app button, tap-a-row-to-finish."""
-    tasks, lang = _today_data(context)
+    tasks, settings = _today_data(context)
+    lang = settings["language"]
     today = date.today().isoformat()
+    head = reminders.widget_header(tasks, today, lang)
     list_id, empty_id = _res(context, "widget_list", "id"), _res(context, "widget_empty", "id")
     for widget_id in ids:
         views = RemoteViews(PKG, _res(context, "widget_checklist", "layout"))
+        # 上方的標題、日期、數字和進度條 / the header: title, date, counts and progress bar
+        for key in ("title", "date", "done", "total", "label", "left"):
+            views.setTextViewText(_res(context, "widget_" + key, "id"), head[key])
+        views.setProgressBar(_res(context, "widget_progress", "id"), 100, head["progress"], False)
         # 清單的內容來自 RowsService;data 不同,Android 才不會把不同小工具的清單混在一起
         # The rows come from RowsService; a distinct data URI keeps each widget's list separate
         rows = Intent(context, _cls(context, SERVICE)).putExtra("widget_id", widget_id)
@@ -130,8 +144,9 @@ class Rows(dynamic_proxy(RemoteViewsService.RemoteViewsFactory)):
     def onDataSetChanged(self):
         """每次 notifyAppWidgetViewDataChanged 都重新讀資料庫 / Re-read the database on every data change."""
         try:
-            tasks, _ = _today_data(self.context)
-            self.rows = reminders.widget_rows(tasks, date.today().isoformat())
+            tasks, settings = _today_data(self.context)
+            self.rows = reminders.widget_rows(tasks, date.today().isoformat(),
+                                              settings.get("task_categories") or [])
         except Exception as e:      # noqa: BLE001
             print(f"Trackly: widget rows failed: {e!r}")
             self.rows = []
@@ -150,6 +165,9 @@ class Rows(dynamic_proxy(RemoteViewsService.RemoteViewsFactory)):
         row = self.rows[position]
         views.setTextViewText(_res(context, "row_title", "id"), row["title"])
         views.setTextViewText(_res(context, "row_time", "id"), row["start"])
+        # 白色圓點染成類別的顏色(color 已經是 Java int 範圍內的數字)
+        # Tint the white dot with the category's colour (color already fits a Java int)
+        views.setInt(_res(context, "row_dot", "id"), "setColorFilter", row["color"])
         # 點這一列 → 用樣板送出,補上是哪個任務 / tapping the row sends the template with this task's id
         views.setOnClickFillInIntent(_res(context, "row_root", "id"), Intent().putExtra("task_id", str(row["id"])))
         return views
