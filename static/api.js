@@ -62,7 +62,7 @@
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new ApiError("Could not read that photo", 0));
+      reader.onerror = () => reject(new ApiError("Could not read that photo", 400));
       reader.readAsDataURL(file);
     });
   }
@@ -85,7 +85,7 @@
     // 待辦 / check list
     addTask: (t) => request("POST", "/api/tasks", t),
     updateTask: (id, t) => request("PUT", `/api/tasks/${id}`, t),
-    toggleTask: (id) => request("POST", `/api/tasks/${id}/toggle`),
+    toggleTask: (id) => request("POST", `/api/tasks/${id}/toggle`, {}),
     deleteTask: (id) => request("DELETE", `/api/tasks/${id}`),
 
     // 日記 / journal (j.photo_data = await fileToDataURL(file) to attach a picture)
@@ -95,8 +95,10 @@
 
     // 心情、設定、重設 / mood, settings, reset
     setMood: (date, mood) => request("POST", "/api/mood", { date, mood }),
+    // 只讀設定(不用整包 /api/data)/ just the settings (no need for all of /api/data)
+    getSettings: () => request("GET", "/api/settings"),
     setSettings: (s) => request("PUT", "/api/settings", s),
-    resetAll: () => request("POST", "/api/reset"),
+    resetAll: () => request("POST", "/api/reset", { confirm: true }),
 
     MOODS: ["happy", "calm", "tired", "sad"],
   };

@@ -15,8 +15,11 @@ Because the UI is served by the same server, call the API with relative URLs
 
 ## General rules
 
-- **Send JSON.** Every `POST` / `PUT` with data needs the header
-  `Content-Type: application/json` and a JSON object as the body.
+- **Send JSON.** Every `POST` / `PUT` needs the header `Content-Type: application/json` and a JSON
+  object as the body (`{}` if there is nothing to send); anything else is `400 "Invalid request"`.
+  This also keeps other websites out: a page on another site can make your browser send a form or
+  plain text to Trackly, but for `application/json` (and for any `PUT` / `DELETE`) the browser asks
+  Trackly for permission first, and Trackly never gives it.
 - **Dates** are `"YYYY-MM-DD"` (e.g. `"2026-11-18"`), exactly what `<input type="date">` gives you.
 - **Times** are `"HH:MM"` 24-hour (e.g. `"09:30"`), what `<input type="time">` gives you. Optional — send `""` for no time.
 - **Edits replace the whole item.** A `PUT` must include every field, not only the changed ones
@@ -130,9 +133,9 @@ Call it after adding / editing / deleting an expense to refresh the cards.
 
 | Action | Request | Response |
 |---|---|---|
-| Add | `POST /api/tasks` | `201` + new task (`done: false`) |
+| Add | `POST /api/tasks` | `201` + new task (`done: false`); `400` "New tasks can't be in the past" if `date` is before today (editing with PUT still accepts past dates) |
 | Edit | `PUT /api/tasks/<id>` with all fields | updated task (does **not** change `done`) |
-| Tick / untick | `POST /api/tasks/<id>/toggle` (no body) | updated task with `done` flipped |
+| Tick / untick | `POST /api/tasks/<id>/toggle` with `{}` | updated task with `done` flipped |
 | Delete | `DELETE /api/tasks/<id>` | `{"ok": true}` |
 
 ---
@@ -198,9 +201,12 @@ Read it back through `GET /api/data?day=...` (`mood`, `""` when not chosen yet).
 
 ---
 
-## Settings — `PUT /api/settings`
+## Settings — `GET /api/settings` and `PUT /api/settings`
 
-Send only the fields you want to change. Response: all settings.
+`GET /api/settings` returns all settings (the same object as `settings` in `GET /api/data`, without
+loading every record). `PUT`: send only the fields you want to change. Response: all settings.
+To add or remove one category use `POST /ui/category` (below): sending a whole list can undo a change
+made on another device at the same moment.
 
 ```json
 { "notifications": true, "notify_time": "20:00", "name": "", "avatar": "panda",
@@ -222,6 +228,7 @@ Send only the fields you want to change. Response: all settings.
 
 ## Delete all data — `POST /api/reset`
 
+Body: `{ "confirm": true }` (exactly `true`); without it the reply is `400` and nothing is deleted.
 Deletes every expense, task, journal (and their pictures), moods and settings — including the
 name, so the app asks for it again. Response `{"ok": true}`. Ask the user to confirm first.
 
@@ -248,12 +255,25 @@ and gets back:
 | `needs_name` | `true` until the user has picked a name (show the `nameSetup` screen) |
 | `tutorial_done` | `false` until the tutorial was finished or skipped (show `welcome`) |
 | `mood` | today's mood |
+| `panda` | how the panda reacts to petting, from today's mood (see below) |
 | `strings` | the few messages `app.js` shows itself (saved / deleted / photo too large) |
 
 Screen names are the keys of `views.SCREENS` (`home`, `tasks`, `taskForm`, `expense`, `stats`, `calendar`,
 `journal`, `journalForm`, `settings`, `nameSetup`, `welcome`, `error`, …), plus `modal` (`params.kind`)
 and `tutorial` (`params.step`, 0–7). The `ui` object carries the current filters and selected dates; anything
 left out falls back to today / "all".
+
+`panda` (built in `views/panda.py`, lines in `i18n.py`):
+
+```json
+{ "mood": "tired", "steps": [3, 8], "react": "sway",
+  "mid": ["休息一下也沒關係", "..."], "max": ["我們一起休息吧", "..."] }
+```
+
+`mood` is `"happy" | "calm" | "tired" | "sad" | ""` (none picked). Tapping the panda this many times in a
+row: from `steps[0]` on, a speech bubble with a line from `mid`; at exactly `steps[1]`, the special
+animation named by `react` (`roll` happy, `giggle` calm or none, `sway` tired, `hug` sad) and a line
+from `max`. Lines are in the current language.
 
 `POST /ui/draft` with `{ "kind": "task" | "expense" | "journal" | "profile", "id": 3, "ui": {...} }`
 returns the starting values of a form (empty for new items, saved values when editing).
@@ -271,7 +291,8 @@ record's own screen (edit form, journal detail), `"row"` = from a list row.
 Both reply with what `app.js` should do next:
 
 ```json
-{ "root": "expense", "ui": {}, "toast": ["expense_added", { "amount": "1,234.5" }] }
+{ "root": "expense", "ui": {}, "toast": ["expense_added", { "amount": "1,234.5" }],
+  "cheer": { "line": "記帳好習慣！", "img": "/static/img/panda-small.png", "big": false } }
 ```
 
 | Field | Meaning |
@@ -279,5 +300,51 @@ Both reply with what `app.js` should do next:
 | `root` | tab to go back to; `null` = stay on the current screen (`"row"` deletes) |
 | `ui` | changes to the `ui` object, per tab, e.g. `{ "cl": { "date": "2026-11-18" } }` |
 | `toast` | `[key, args]`: which `strings` message to show, with its `{placeholders}` filled in |
+| `cheer` | the panda's encouraging line after a save (picked at random, gentler when today's mood is tired / sad); `null` after a delete |
+
+A `cheer` is `{ "line": text in the current language, "img": "/static/img/panda-small.png" or
+"/static/img/panda-leaves.png", "big": true | false }`; `big` (with the leaves picture) is only the
+"every task of the day is done" celebration below.
 
 Errors are the same as the data routes: `400 {"error": ...}` for invalid input, `404` if the record is gone.
+
+## Ticking a task — `POST /ui/toggle`
+
+`{ "id": 3, "ui": {...} }` ticks or unticks the task (like `POST /api/tasks/<id>/toggle`, which still works)
+and replies:
+
+```json
+{ "task": { "id": 3, "done": true, "...": "..." },
+  "cheer": { "line": "完成一件，好棒！", "img": "/static/img/panda-small.png", "big": false },
+  "toast": ["task_done", {}] }
+```
+
+`task` is the saved task. When it became **done**, `cheer` is set and `toast` is `["task_done", {}]`; if
+that made every task on its date done, `cheer.big` is `true` with `panda-leaves.png` and a celebration
+line. When it was **unticked**, `cheer` and `toast` are `null`. A missing task is `404`, a bad id `400`.
+
+## One round trip: change something and redraw — `"screen"` on `/ui/toggle`, `/ui/mood`, `/ui/settings`, `/ui/category`
+
+On a phone over Wi-Fi each request costs a network round trip, so the app sends the screen it wants
+redrawn together with the change. These routes accept the optional fields of `POST /ui/render`:
+
+```json
+{ "screen": "tasks", "params": {}, "ui": {...}, "draft": null }
+```
+
+and then add the redrawn screen to their reply as **`view`** (exactly what `POST /ui/render` returns).
+Without `screen` there is no `view` and the reply is as before. An unknown `screen` is `400` and
+nothing is changed.
+
+| Route | Body (besides the screen fields) | Reply (plus `view`) |
+|---|---|---|
+| `POST /ui/toggle` | `{ "id": 3 }` | as above: `{task, cheer, toast}` |
+| `POST /ui/mood` | `{ "date": "2026-11-18", "mood": "happy" }` (like `POST /api/mood`) | `{ "mood": "happy" }` |
+| `POST /ui/settings` | `{ "settings": { "theme": "dark" } }` (fields as in `PUT /api/settings`) | `{ "settings": { all settings } }` |
+| `POST /ui/category` | `{ "key": "expense_categories", "add": "Pets" }` or `{ "key": ..., "remove": "Pets" }` | `{ "settings": { all settings } }` |
+
+`/ui/category` adds or removes **one** custom category; `key` is `expense_categories` or
+`task_categories`. Send exactly one of `add` / `remove`. Adding follows the same rules as the setting
+(`400` for a duplicate, an empty or too long name, or more than 8); removing a name that is already gone
+is not an error. The server reads and saves the list in one step, so two devices adding at the same
+moment both keep their category.

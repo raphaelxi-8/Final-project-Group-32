@@ -11,8 +11,19 @@ URL map (each route just hands off to views or db; the real work happens there):
     POST /ui/draft         表單一開始的內容 / starting form values     → views.initial_draft
     POST /ui/submit        表單存檔,回傳下一步 / save a form           → views.submit(表單模組 / form module, e.g. ExpenseForm)
     POST /ui/delete        刪除一筆紀錄 / delete one record           → views.delete
+    POST /ui/toggle        勾選任務 + 熊貓加油 / tick a task + cheer  → views.toggle_task
+    POST /ui/mood          存今天心情 / save the day's mood            → db.set_mood
+    POST /ui/settings      改設定 / change settings                    → db.set_settings
+    POST /ui/category      加 / 刪一個自訂類別 / add or remove one custom category → db.add_category / db.remove_category
+      (這四個可以順便帶 screen,回覆就附上重畫好的畫面 "view",手機少跑一趟)
+      (these four may also send a screen; the reply then carries the redrawn screen as "view",
+       saving the phone a second round trip)
     GET  /photos/<檔名>     日記照片、頭像 / journal photos and avatar
     /api/...               資料的讀寫,一律 JSON / data read-write, always JSON → db.py(詳細欄位見 / fields in API.md)
+
+安全:每個 POST / PUT 都要先呼叫 body(),只收 JSON,別的網站才不能偷偷送出請求(原因見 body())。
+Safety: every POST / PUT calls body() first and takes only JSON, so another website can't
+send requests behind the user's back (see body() for why).
 
 錯誤處理:db.py 檢查輸入,錯了 raise ValueError → 400;找不到紀錄 NotFoundError → 404。
 回應都是 {"error": "訊息"},手機端會顯示成提示。
@@ -34,10 +45,16 @@ db.init_db()
 
 
 def body():
-    """請求的 JSON 內容;一定要是物件 {...}
-    The request's JSON body; it must be an object {...}, otherwise it's a 400 error."""
-    # silent=True:格式錯誤時回傳 None,而不是直接丟出錯誤
-    # silent=True: return None for bad JSON instead of raising straight away
+    """請求的 JSON 內容;一定要是物件 {...},不然就是 400
+    The request's JSON body; it must be an object {...}, otherwise it's a 400 error.
+
+    每個 POST / PUT 路由都要呼叫(不需要資料的也要):別的網站可以叫瀏覽器送表單或純文字過來,
+    但不能送 Content-Type: application/json(瀏覽器會先問我們,而我們不會答應)。
+    Every POST / PUT route must call this, even one that needs no data: another website can make
+    the browser send us a form or plain text, but not Content-Type: application/json (the
+    browser asks us for permission first, and we never give it)."""
+    # silent=True:不是 JSON 或格式錯誤時回傳 None,而不是直接丟出錯誤
+    # silent=True: return None when it isn't JSON or is malformed, instead of raising straight away
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         raise ValueError("Invalid request")
@@ -114,6 +131,63 @@ def ui_delete():
     return jsonify(views.delete(data.get("kind"), record_id(data, required=True), data.get("where")))
 
 
+def with_view(data, action):
+    """先做事(action),請求有帶 screen 的話,再把重畫好的畫面(和 /ui/render 一樣)放進回覆的 "view"。
+    這樣手機「做事 + 重畫」只要一趟網路來回。畫面名稱先檢查,錯了就什麼都不做。
+    Do the action; if the request names a screen, also add that screen redrawn (same as
+    /ui/render) to the reply as "view", so the phone's "do it + redraw" takes one network round
+    trip instead of two. The screen name is checked first, so a bad one changes nothing."""
+    screen = data.get("screen")
+    if screen is not None and not (isinstance(screen, str) and screen in views.SCREENS):
+        raise ValueError("Unknown screen")
+    reply = action()
+    if screen is not None:
+        reply["view"] = views.render(screen, data.get("params"), data.get("ui"), data.get("draft"))
+    return jsonify(reply)
+
+
+@app.post("/ui/toggle")
+def ui_toggle():
+    """勾選 / 取消勾選任務;完成時回傳熊貓的加油話(那天全部完成就是大慶祝)
+    Tick or untick a task; when it becomes done, reply with the panda's cheer
+    (a big celebration if that finishes the whole day)."""
+    data = body()
+    return with_view(data, lambda: views.toggle_task(record_id(data, required=True), data.get("ui")))
+
+
+@app.post("/ui/mood")
+def ui_mood():
+    """存某天的心情(和 /api/mood 一樣),可順便重畫畫面
+    Save a day's mood (like /api/mood), optionally redrawing a screen too."""
+    data = body()
+    return with_view(data, lambda: {"mood": db.set_mood(data.get("date"), data.get("mood"))})
+
+
+@app.post("/ui/settings")
+def ui_settings():
+    """改設定(和 PUT /api/settings 一樣,欄位放在 "settings" 裡),可順便重畫畫面
+    Change settings (like PUT /api/settings, with the fields inside "settings"),
+    optionally redrawing a screen too."""
+    data = body()
+    if not isinstance(data.get("settings"), dict):
+        raise ValueError("Invalid request")
+    return with_view(data, lambda: {"settings": db.set_settings(data["settings"])})
+
+
+@app.post("/ui/category")
+def ui_category():
+    """加或刪一個自訂類別:{"key": 哪個清單, "add": 名字} 或 {"key": ..., "remove": 名字},可順便重畫畫面
+    Add or remove one custom category: {"key": which list, "add": name} or
+    {"key": ..., "remove": name}, optionally redrawing a screen too."""
+    data = body()
+    # 一次只能做一件事 / exactly one of the two
+    if ("add" in data) == ("remove" in data):
+        raise ValueError("Invalid request")
+    if "add" in data:
+        return with_view(data, lambda: {"settings": db.add_category(data.get("key"), data["add"])})
+    return with_view(data, lambda: {"settings": db.remove_category(data.get("key"), data["remove"])})
+
+
 @app.get("/photos/<path:name>")
 def photo(name):
     # send_from_directory 只會給 PHOTO_DIR 裡的檔案,不能用 ../ 跑到別的資料夾
@@ -168,7 +242,8 @@ def edit_task(task_id):
 
 @app.post("/api/tasks/<int:task_id>/toggle")
 def flip_task(task_id):
-    """打勾 / 取消打勾 / Tick or untick a task."""
+    """打勾 / 取消打勾(內容送 {} 就好)/ Tick or untick a task (an empty {} body is enough)."""
+    body()      # 只收 JSON / JSON only
     return jsonify(db.toggle_task(task_id))
 
 
@@ -202,6 +277,12 @@ def api_mood():
     return jsonify(mood=db.set_mood(data.get("date"), data.get("mood")))
 
 
+@app.get("/api/settings")
+def api_get_settings():
+    """只讀設定(比 /api/data 輕很多)/ Just the settings (much lighter than /api/data)."""
+    return jsonify(db.get_settings())
+
+
 @app.put("/api/settings")
 def api_settings():
     return jsonify(db.set_settings(body()))
@@ -209,7 +290,10 @@ def api_settings():
 
 @app.post("/api/reset")
 def api_reset():
-    """刪掉所有資料,回到剛安裝的樣子 / Wipe all data, back to a fresh install."""
+    """刪掉所有資料,回到剛安裝的樣子;一定要送 {"confirm": true}
+    Wipe all data, back to a fresh install; needs {"confirm": true}."""
+    if body().get("confirm") is not True:
+        raise ValueError("Invalid request")
     db.reset_all()
     return jsonify(ok=True)
 

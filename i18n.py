@@ -12,8 +12,11 @@ A value can be a string, list, dict, or a function that takes arguments
 怎麼用 / How to use it:
 - 畫面用 Translator:t = Translator("zh");t("today_mood") → "今日心情"
   Screens use a Translator: t = Translator("en"); t("today_mood") → "Today's mood"
-- 找不到的 key 原樣回傳,所以 t("Food")、使用者自訂的類別名稱都可以直接丟進去
-  An unknown key comes back unchanged, so t("Food") or a user's own category name just works
+- 找不到的 key 原樣回傳。但不要把使用者打的文字(例如類別名稱)丟進 t():剛好和 key 同名時
+  會變成別的文字,甚至出錯。類別名稱請用 views/ui.py 的 c.cat(name)
+  An unknown key comes back unchanged. But never pass text the user typed (e.g. a category
+  name) to t(): if it happens to match a key you get some other text, or even a crash.
+  For category names use c.cat(name) in views/ui.py
 - ZH 是主表;EN 先複製 ZH,再覆蓋要翻成英文的部分(沒覆蓋的就沿用 ZH)
   ZH is the main table; EN starts as a copy of ZH and overrides what needs English
   (anything not overridden stays as in ZH)
@@ -35,6 +38,7 @@ ZH = {
     "period_total": lambda p: f"{p} Total",
     "total": "Total",
     "no_tasks_today": "今天還沒有任務",
+    "no_spending_yet": "這段時間還沒有花費 🌱",
     # ---- Check List ----
     "checklist_sub": "Plan today, achieve tomorrow.",
     "tasks": "Tasks",
@@ -65,15 +69,19 @@ ZH = {
     "delete_task_text": "刪除後將從清單移除。",
     "confirm_delete": "確認刪除",
     "cancel_keep_editing": "取消，繼續編輯",
+    "cancel": "取消",
     "task_category_title": "任務類別",
     "pick_one": "選擇一項；保留其他已選內容。",
     "done": "完成",
     "back": "返回",
     # ---- Expense ----
-    "today": "Today", "week": "Week", "month": "Month", "year": "Year",
+    "today": "Today", "one_day": "Day", "week": "Week", "month": "Month", "year": "Year",
     "total_expense": "Total Expense",
     "than_prev": {"day": "than yesterday", "week": "than last week",
                   "month": "than last month", "year": "than last year"},
+    # 看的不是現在(例如日曆選的別天)時用這組 / used when not looking at now (e.g. another day from the calendar)
+    "than_before": {"day": "than the day before", "week": "than the week before",
+                    "month": "than the month before", "year": "than the year before"},
     "income_balance": lambda i, b: f"收入 {i} · 結餘 {b}",
     "add_expense": "Add expense",
     "edit_expense": "Edit expense",
@@ -174,6 +182,8 @@ ZH = {
     "nudge_text": lambda n: f"今天還有 {n} 件事要做 💪",
     "widget_all_done": "今天都完成了 🎉",
     "widget_no_tasks": "今天還沒有任務",
+    "widget_date": lambda d: f"{d.month}月{d.day}日 週{'一二三四五六日'[d.weekday()]}",
+    "widget_left": lambda n: f"還有 {n} 件",
     "remind_me": "提醒我 🔔",
     "remind_hint": "開始前 30 分鐘通知你",
     "channel_name": "Trackly 提醒",
@@ -196,6 +206,11 @@ ZH = {
     "leave": "離開",
     "invalid": lambda m: f"無效：{m}",
     "conn_error": "連不上 Trackly",
+    "conn_hint": "請確認電腦上的 python app.py 還開著，而且手機和電腦連同一個 Wi-Fi。",
+    "server_error": "Trackly 出了一點問題",
+    "server_error_hint": "請再試一次。",
+    "offline_toast": "連不上 Trackly，剛剛的動作可能沒有成功",
+    "item_gone": "這筆資料已經不存在了",
     "retry": "重新連線",
     # ---- 第一次開啟:輸入名字 / first launch: type your name ----
     "name_title": "嗨！該怎麼稱呼你？",
@@ -214,20 +229,30 @@ ZH = {
     "loading_text": "正在準備你的小小日常⋯",
     "tut_back": "返回", "tut_skip": "略過",
     "tut_next": "繼續 →", "tut_done": "完成 ♡",
+    # 新手教學每一步:(標題, 說明) 或「會打開畫面」的步驟 (標題, 說明, 打開後的說明);
+    # 每一步都說要點哪裡(順序和 views/onboarding.py 的 TUTORIAL 一樣)
+    # Each tutorial step: (title, text), or for a step that opens a screen (title, text, inside text);
+    # every step says what to tap (same order as TUTORIAL in views/onboarding.py)
     "tut": [
-        ("心情小站", "每天在這裡選一個心情。\n我很好奇，你今天感覺怎麼樣？"),
-        ("新增任務", "按「＋ Add a new task」\n就能開始規劃今天。"),
-        ("寫下第一件小事", "在「任務名稱」寫下想做的事，\n例如：喝一杯水，再按儲存。"),
-        ("完成一小步", "做完就勾選任務，\n進度會在這裡慢慢長大！"),
-        ("記下一筆花費", "按「＋ Add expense」\n就能記下今天的花費。"),
-        ("認識花費", "在 Day / Week / Month 之間切換，\n看看錢都花到哪裡去了。"),
-        ("寫下一篇日記", "按「＋ Write a little memory」\n為今天留下一段小紀錄。"),
-        ("舒服的設定", "這個開關可以切換深色模式，\n找到最舒服的樣子吧！"),
+        ("心情小站", "首頁一次看到今天的任務、花費和日記。\n每天選一個心情吧！\n點一個心情試試看。"),
+        ("新增任務", "Check List 幫你規劃每天要做的事。\n點發光的「＋」按鈕打開任務表單。",
+         "在這裡寫任務名稱，選日期和開始 / 結束時間；\n有開始時間就能開「提醒我」，也能選類別。\n"
+         "看完點左上角的 ‹ 回來，教學不會存任何東西。"),
+        ("完成一小步", "這裡顯示完成幾個 / 總共幾個，熊貓也會幫你加油！\n勾選任務就是完成。\n點這張卡片繼續。"),
+        ("記下一筆花費", "Expense 記下每一筆花費和收入。\n點「＋ Add expense」打開表單。",
+         "在這裡選「支出」或「收入」，填金額、名稱和類別；\n類別清單裡也能新增自己的類別。\n"
+         "看完點左上角的 ‹ 回來，教學不會存任何東西。"),
+        ("切換期間", "想看多久的花費？\n點 Today / Week / Month / Year 其中一個試試看。"),
+        ("看統計", "總額卡片顯示這段期間花了多少。\n點它打開 Statistics。",
+         "這裡是每個類別花了多少的完整明細。\n看完點左上角的 ‹ 回來。"),
+        ("寫下一篇日記", "Journal 為每天留下一段小紀錄。\n點發光的「＋」按鈕打開日記。",
+         "在這裡選心情、寫下今天、加照片和標籤。\n看完點左上角的 ‹ 回來，教學不會存任何東西。"),
+        ("舒服的設定", "這裡能改主題、字體大小、語言和通知。\n點這個開關切換深色模式；\n之後隨時可以在設定這裡換回來。"),
     ],
     "tut_done_title": "教學完成！🎉",
     "tut_done_sub": "你已經學會 Trackly 的所有基本操作了：",
-    "tut_done_items": ["用底部導覽切換頁面", "記錄今天的心情", "新增任務", "勾選完成任務",
-                       "記下一筆花費", "查看一週的花費", "寫下一篇日記", "一鍵切換深色模式"],
+    "tut_done_items": ["記錄今天的心情", "打開新增任務的表單", "看今天完成了幾個任務", "打開記帳表單",
+                       "切換 Today / Week / Month / Year", "查看花費統計", "打開寫日記的表單", "一鍵切換深色模式"],
     "start_my_day": "開始我的小日子",
     "watch_again": "再看一次教學",
     # ---- 提示泡泡 / toast messages
@@ -236,6 +261,45 @@ ZH = {
     "expense_added": "已新增支出 ${amount}",
     "expense_updated": "已更新支出",
     "journal_saved_toast": "已儲存日記",
+    "task_done": "已完成任務",
+    # ---- 熊貓:連續摸牠時泡泡裡的話(依今天的心情;"" = 還沒選心情)
+    # ---- Panda: what the bubble says when it's petted again and again (by today's mood; "" = none picked)
+    "panda_mid": {
+        "happy": ["嘿嘿，好癢！", "今天好開心！", "再摸一下嘛！", "心情超好的！"],
+        "calm": ["好舒服喔～", "慢慢來就好", "今天很平靜呢", "嗯～很放鬆"],
+        "tired": ["休息一下也沒關係", "有點想睡了…", "辛苦你了", "慢慢來喔"],
+        "sad": ["我在這裡陪你", "抱抱你", "沒事的，慢慢來", "你已經很努力了"],
+        "": ["嗨！你好呀", "今天心情如何？", "被你發現了！", "陪你一起加油"],
+    },
+    "panda_max": {
+        "happy": ["開心到滾一圈！", "今天超讚的！", "耶！一起衝吧！"],
+        "calm": ["咯咯咯，好好笑", "這樣剛剛好～", "一起悠閒一下"],
+        "tired": ["我們一起休息吧", "累了就早點睡喔", "今天這樣就很好了"],
+        "sad": ["給你一個大抱抱", "明天會更好的", "難過也沒關係喔"],
+        "": ["你好有趣耶！", "我們是好朋友！", "今天也要開心喔"],
+    },
+    # ---- 熊貓加油:存檔或完成任務後的一句話(gentle = 累了或難過時)
+    # ---- Panda cheers after a save or a finished task (gentle = when tired or sad)
+    "cheer_task": {
+        "normal": ["加油，一步一步來！", "計畫好了，出發吧！", "你一定做得到！"],
+        "gentle": ["一點一點來就好", "不急，慢慢來喔", "記下來就很棒了"],
+    },
+    "cheer_task_done": {
+        "normal": ["完成一件，好棒！", "又前進一步了！", "做得好！繼續加油"],
+        "gentle": ["完成了，辛苦了", "你做到了，真好", "一件一件來就好"],
+    },
+    "cheer_day_done": {
+        "normal": ["今天的任務全部完成！太厲害了！", "全部完成！給你拍拍手！", "今天全勝！好好獎勵自己！"],
+        "gentle": ["今天全部完成了，好好休息吧", "全部做完了，你真的很棒", "辛苦了！今天都完成了"],
+    },
+    "cheer_expense": {
+        "normal": ["記帳好習慣！", "又記下一筆，好棒！", "錢花在哪都清楚了！"],
+        "gentle": ["記下來就很好了", "慢慢記，不用急", "有記就很棒了"],
+    },
+    "cheer_journal": {
+        "normal": ["寫下今天，真好！", "又多了一段回憶！", "謝謝你分享今天！"],
+        "gentle": ["寫出來會好一點", "謝謝你寫下心情", "今天也辛苦了"],
+    },
     # ---- Check List
     "encourage_n": lambda n: f"再完成 {n} 件小事，\n就離目標更近了 ♡",
     "all_done_banner": "🎉 這天的任務都完成了，好棒！",
@@ -244,9 +308,13 @@ ZH = {
     "start_time": "開始時間",
     "end_time": "結束時間",
     # ---- Expense
-    "new_label": "New",
-    "nothing_prev": {"day": "nothing yesterday", "week": "nothing last week",
-                     "month": "nothing last month", "year": "nothing last year"},
+    "new_label": "新紀錄",
+    "nothing_prev": {"day": "昨天沒有支出", "week": "上週沒有支出",
+                     "month": "上個月沒有支出", "year": "去年沒有支出"},
+    "nothing_before": {"day": "前一天沒有支出", "week": "前一週沒有支出",
+                       "month": "前一個月沒有支出", "year": "前一年沒有支出"},
+    "more_entries": lambda n: f"顯示更多（還有 {n:,} 筆）",
+    "more_journals": lambda n: f"顯示更多（還有 {n:,} 篇）",
     "budget_cta": "設定每月預算",
     "budget_cta_sub": "設定後會顯示這個月還能花多少",
     "budget_status": lambda spent, budget: f"本月已花 ${spent} / ${budget}",
@@ -258,7 +326,7 @@ ZH = {
     "budget_save": "儲存預算",
     "budget_clear": "取消預算",
     "add_category": "新增",
-    "categories_title": "支出類型",
+    "categories_title": "支出類別",
     "categories_sub": "內建類別：Food、Transport、Shopping、Others。\n你可以再新增自己的類別（最多 8 個）。",
     "new_category": "新增自己的類別（把 Others 分細）",
     "category_ph": "例如：Coffee",
@@ -300,6 +368,7 @@ EN = dict(ZH)
 EN.update({
     "today_mood": "Today's mood",
     "no_tasks_today": "No tasks yet today",
+    "no_spending_yet": "No spending yet 🌱",
     "encourage_done": "Everything's done\nfor today! ♡",
     "encourage_empty": "What small things\nwill you do today?",
     "empty_tasks_title": "A little blank space",
@@ -320,6 +389,7 @@ EN.update({
     "delete_task_text": "It will be removed from the list.",
     "confirm_delete": "Delete",
     "cancel_keep_editing": "Cancel, keep editing",
+    "cancel": "Cancel",
     "task_category_title": "Task category",
     "pick_one": "Choose one; everything else stays as it is.",
     "done": "Done",
@@ -401,6 +471,11 @@ EN.update({
     "nudge_text": lambda n: f"You still have {n} things to do today 💪",
     "widget_all_done": "All done today 🎉",
     "widget_no_tasks": "No tasks today",
+    # 不用 strftime:它會跟著手機的語系走
+    # Not strftime: it would follow the phone's locale
+    "widget_date": lambda d: (f"{('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')[d.weekday()]}, "
+                              f"{('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')[d.month - 1]} {d.day}"),
+    "widget_left": lambda n: f"{n} left",
     "remind_me": "Remind me 🔔",
     "remind_hint": "Pings you 30 min before it starts",
     "channel_name": "Trackly reminders",
@@ -420,6 +495,11 @@ EN.update({
     "leave": "Leave",
     "invalid": lambda m: f"Invalid: {m}",
     "conn_error": "Can't reach Trackly",
+    "conn_hint": "Check that python app.py is still running on the computer and that the phone is on the same Wi-Fi.",
+    "server_error": "Something went wrong in Trackly",
+    "server_error_hint": "Please try again.",
+    "offline_toast": "Can't reach Trackly. That may not have gone through.",
+    "item_gone": "That item no longer exists",
     "retry": "Try again",
     "name_title": "Hi! What should we call you?",
     "name_sub": "Pick a name you like. Trackly will greet you with it.",
@@ -433,19 +513,30 @@ EN.update({
     "tut_back": "Back", "tut_skip": "Skip",
     "tut_next": "Next →", "tut_done": "Done ♡",
     "tut": [
-        ("Mood corner", "Pick a mood here every day.\nHow are you feeling today?"),
-        ("Add a task", "“＋ Add a new task” is where\nyou start planning your day."),
-        ("Your first small thing", "Type what you want to do here,\ne.g. drink a glass of water, then save."),
-        ("One small step", "Tick tasks off when they're done\nand watch your progress grow here!"),
-        ("Log a spend", "“＋ Add expense” saves\nsomething you spent today."),
-        ("Know your spending", "Switch between Day, Week and Month\nto see where your money goes."),
-        ("Write a journal", "“＋ Write a little memory” keeps\na little note about your day."),
-        ("Comfy settings", "This switch turns on dark mode.\nFind the look that feels comfiest!"),
+        ("Mood corner", "Home shows today's tasks, spending and journal at a glance.\nPick a mood every day!\n"
+                        "Tap a mood to try it."),
+        ("Add a task", "Check List plans what you'll do each day.\nTap the glowing “＋” button to open the task form.",
+         "Type the task name, pick a date and start / end time;\nwith a start time you can turn on “Remind me”, "
+         "and pick a category.\nThen tap ‹ at the top left to come back. The tutorial saves nothing."),
+        ("One small step", "This shows done / total, and the panda cheers you on!\nTick a task to finish it.\n"
+                           "Tap this card to go on."),
+        ("Log a spend", "Expense keeps every spend and income.\nTap “＋ Add expense” to open the form.",
+         "Choose Expense or Income, fill in the amount, name and category;\nthe category list can add your own.\n"
+         "Then tap ‹ at the top left to come back. The tutorial saves nothing."),
+        ("Pick a period", "How far back do you want to look?\nTap Today, Week, Month or Year to try it."),
+        ("See statistics", "The total card shows what you spent in this period.\nTap it to open Statistics.",
+         "Here is the full breakdown by category.\nThen tap ‹ at the top left to come back."),
+        ("Write a journal", "Journal keeps a little note about each day.\nTap the glowing “＋” button to open it.",
+         "Pick a mood, write about your day, add a photo and tags.\n"
+         "Then tap ‹ at the top left to come back. The tutorial saves nothing."),
+        ("Comfy settings", "Theme, font size, language and notifications live here.\n"
+                           "Tap this switch for dark mode;\nyou can switch it back here in Settings any time."),
     ],
     "tut_done_title": "Tutorial complete! 🎉",
     "tut_done_sub": "You've learned all the basics of Trackly:",
-    "tut_done_items": ["Switch pages with the bottom bar", "Record today's mood", "Add a task", "Tick off a task",
-                       "Log an expense", "See a week of spending", "Write a journal entry", "Turn on dark mode"],
+    "tut_done_items": ["Record today's mood", "Open the new-task form", "See how many tasks are done",
+                       "Open the expense form", "Switch Today / Week / Month / Year", "Check spending statistics",
+                       "Open the journal form", "Turn on dark mode"],
     "start_my_day": "Start my day",
     "watch_again": "Watch again",
     "task_added": "Task added",
@@ -453,12 +544,54 @@ EN.update({
     "expense_added": "Expense added ${amount}",
     "expense_updated": "Expense updated",
     "journal_saved_toast": "Journal saved",
+    "task_done": "Task done",
+    "panda_mid": {
+        "happy": ["Hehe, that tickles!", "What a happy day!", "Pet me again!", "Feeling great!"],
+        "calm": ["Ahh, so comfy~", "Nice and slow", "Such a calm day", "Mmm, so relaxing"],
+        "tired": ["It's okay to rest a little.", "Getting sleepy...", "You've worked hard", "Take it easy"],
+        "sad": ["I'm right here with you", "Sending you a hug", "It's okay, go slow", "You're doing your best"],
+        "": ["Hi there!", "How's your day?", "You found me!", "Let's do our best"],
+    },
+    "panda_max": {
+        "happy": ["So happy I'm rolling!", "Today is awesome!", "Yay! Let's go!"],
+        "calm": ["Hehehe, that's funny", "Just right~", "Let's chill together"],
+        "tired": ["Let's rest together", "Sleep early tonight", "Today was enough"],
+        "sad": ["A big hug for you", "Tomorrow will be better", "It's okay to feel sad"],
+        "": ["You're so fun!", "We're best friends!", "Have a happy day!"],
+    },
+    "cheer_task": {
+        "normal": ["You got this, step by step!", "Planned! Let's go!", "You can do it!"],
+        "gentle": ["Little by little is fine", "No rush, take it slow", "Writing it down is great"],
+    },
+    "cheer_task_done": {
+        "normal": ["One done, nice!", "Another step forward!", "Well done! Keep going"],
+        "gentle": ["Done. You did well", "You did it, that's great", "One at a time is fine"],
+    },
+    "cheer_day_done": {
+        "normal": ["All of today's tasks done!", "Everything done! Bravo!", "Full day done! Treat yourself!"],
+        "gentle": ["All done today. Go rest", "All done. You're amazing", "Well done! Today's all done"],
+    },
+    "cheer_expense": {
+        "normal": ["Great tracking habit!", "Another one logged, nice!", "Now you know where it went!"],
+        "gentle": ["Logging it is enough", "No rush, one at a time", "Nice that you logged it"],
+    },
+    "cheer_journal": {
+        "normal": ["Lovely, today is saved!", "One more memory!", "Thanks for sharing today!"],
+        "gentle": ["Writing it out helps", "Thanks for writing it down", "You did well today"],
+    },
     "encourage_n": lambda n: f"{n} more small thing{'s' if n > 1 else ''}\nand you're closer ♡",
     "all_done_banner": "🎉 Every task for this day is done. Great job!",
     "done_section": lambda n: f"Done ({n})",
     "task_form_note": "Fields marked * are required.",
     "start_time": "Start",
     "end_time": "End",
+    "new_label": "New",
+    "nothing_prev": {"day": "nothing yesterday", "week": "nothing last week",
+                     "month": "nothing last month", "year": "nothing last year"},
+    "nothing_before": {"day": "nothing the day before", "week": "nothing the week before",
+                       "month": "nothing the month before", "year": "nothing the year before"},
+    "more_entries": lambda n: f"Show more ({n:,} left)",
+    "more_journals": lambda n: f"Show more ({n:,} left)",
     "budget_cta": "Set a monthly budget",
     "budget_cta_sub": "See how much you can still spend this month",
     "budget_status": lambda spent, budget: f"Spent ${spent} of ${budget} this month",
@@ -506,6 +639,7 @@ ERRORS_ZH = {
     "End time must be after start time": "結束時間要晚於開始時間。",
     "Please choose a mood": "請選擇一個心情。",
     "Please enter a valid date": "請輸入正確的日期。",
+    "New tasks can't be in the past": "新任務只能排在今天或以後。",
     "Please enter a valid time": "請輸入正確的時間。",
     "Too many tags (max 5)": "標籤太多了（最多 5 個）。",
     "Photo is too large (max 8 MB)": "照片太大了（最大 8 MB）。",
@@ -553,8 +687,9 @@ def translate_error(message, lang):
 
 
 class Translator:
-    """t("key") 取得文字;沒有這個 key 時原樣回傳(例如使用者自訂的類別名稱)。
-    t("key") gives the text; an unknown key comes back unchanged (e.g. a custom category name)."""
+    """t("key") 取得文字;沒有這個 key 時原樣回傳。只給程式裡寫好的 key 用,不要放使用者打的文字。
+    t("key") gives the text; an unknown key comes back unchanged. Only for keys written in the
+    code, never for text the user typed."""
 
     def __init__(self, lang):
         # 不認得的語言就用中文 / unknown language → Chinese

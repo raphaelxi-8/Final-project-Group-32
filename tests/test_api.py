@@ -6,6 +6,9 @@ import os
 
 import pytest
 
+import db
+import i18n
+
 # Smallest valid images for upload tests
 PNG = base64.b64encode(
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06"
@@ -21,11 +24,25 @@ def expense(**kw):
     return d
 
 
+# 新任務只能排今天或以後,所以預設用未來的日期 / new tasks can't be in the past, so default to a future day
+FUTURE = "2099-11-18"
+
+
 def task(**kw):
-    d = {"title": "Study", "date": "2026-11-18", "start": "09:00", "end": "10:00",
+    d = {"title": "Study", "date": FUTURE, "start": "09:00", "end": "10:00",
          "category": "School", "note": ""}
     d.update(kw)
     return d
+
+
+def post_task(client, data):
+    """建立一個任務,日期可以是過去:先排今天,再用編輯改成想要的日期
+    Create a task on any day, past ones included: add it for today, then edit it to the
+    wanted date (editing still accepts past dates). Returns the saved task."""
+    saved = client.post("/api/tasks", json={**data, "date": db.today()}).get_json()
+    if data["date"] != saved["date"]:
+        saved = client.put(f"/api/tasks/{saved['id']}", json=data).get_json()
+    return saved
 
 
 def journal(**kw):
@@ -171,12 +188,12 @@ def test_task_crud_and_toggle(client):
     t = r.get_json()
     assert t["done"] is False and t["start"] == "09:00" and t["end"] == "10:00"
 
-    t = client.post(f"/api/tasks/{t['id']}/toggle").get_json()
+    t = client.post(f"/api/tasks/{t['id']}/toggle", json={}).get_json()
     assert t["done"] is True
     # editing keeps the done flag
     t = client.put(f"/api/tasks/{t['id']}", json=task(title="Study more")).get_json()
     assert t["title"] == "Study more" and t["done"] is True
-    t = client.post(f"/api/tasks/{t['id']}/toggle").get_json()
+    t = client.post(f"/api/tasks/{t['id']}/toggle", json={}).get_json()
     assert t["done"] is False
 
     assert client.delete(f"/api/tasks/{t['id']}").get_json() == {"ok": True}
@@ -209,8 +226,28 @@ def test_task_validation(client, bad, message):
     assert r.get_json()["error"] == message
 
 
+def test_new_task_in_the_past_is_rejected(client):
+    r = client.post("/api/tasks", json=task(date="2020-01-01"))
+    assert r.status_code == 400
+    assert r.get_json()["error"] == "New tasks can't be in the past"
+    assert client.get("/api/data").get_json()["tasks"] == []
+    # 中文介面看到的是翻好的訊息 / the Chinese UI shows the translated message
+    assert i18n.translate_error("New tasks can't be in the past", "zh") == "新任務只能排在今天或以後。"
+    # 今天可以 / today is fine
+    r = client.post("/api/tasks", json=task(date=db.today()))
+    assert r.status_code == 201
+
+
+def test_editing_a_past_task_still_works(client):
+    t = post_task(client, task(date="2020-01-01"))
+    assert t["date"] == "2020-01-01"
+    r = client.put(f"/api/tasks/{t['id']}", json=task(date="2020-01-01", title="Renamed"))
+    assert r.status_code == 200
+    assert r.get_json()["title"] == "Renamed" and r.get_json()["date"] == "2020-01-01"
+
+
 def test_toggle_missing_task_is_404(client):
-    assert client.post("/api/tasks/999/toggle").status_code == 404
+    assert client.post("/api/tasks/999/toggle", json={}).status_code == 404
 
 
 # ---------- journals ----------
@@ -370,7 +407,7 @@ def test_reset_all(client, photo_dir):
     client.post("/api/mood", json={"date": "2026-11-18", "mood": "sad"})
     client.put("/api/settings", json={"notifications": False, "name": "X"})
 
-    assert client.post("/api/reset").get_json() == {"ok": True}
+    assert client.post("/api/reset", json={"confirm": True}).get_json() == {"ok": True}
     data = client.get("/api/data?day=2026-11-18").get_json()
     assert data["expenses"] == [] and data["tasks"] == [] and data["journals"] == []
     assert data["mood"] == "" and data["settings"]["notifications"] is True
@@ -425,7 +462,7 @@ def test_invalid_name_does_not_leave_photo(client, photo_dir):
 
 def test_reset_deletes_profile_photo(client, photo_dir):
     client.put("/api/settings", json={"avatar_data": PNG_URL})
-    client.post("/api/reset")
+    client.post("/api/reset", json={"confirm": True})
     assert os.listdir(photo_dir) == []
     assert client.get("/api/data").get_json()["settings"]["avatar"] == "panda"
 

@@ -8,8 +8,9 @@ returns a string of HTML."""
 import categories as cats
 import db
 
-from .ui import (CHECK_MARK, IMG, TAG_ICON, TRASH_ICON, Form, check_box, esc, fmt_date, form, next_step, nl, pressed,
-    primary, screen, task_icon, title_row)
+from . import panda
+from .ui import (CHECK_MARK, IMG, TAG_ICON, TRASH_ICON, Ctx, Form, check_box, esc, fmt_date, form, next_step, nl,
+    panda_img, pressed, primary, screen, task_icon, title_row)
 
 
 # ================================================================= CHECK LIST
@@ -24,8 +25,8 @@ def tasks_screen(c, p):
     left = len(day_tasks) - done
 
     def in_cat(x, k):
-        """任務 x 是否屬於類別 k("all" = 全部)/ Is task x in category k ("all" = every task)?"""
-        return k == "all" or x["category"] == k or cats.task_key(x["category"], c.task_custom) == k
+        """任務 x 是否符合篩選值 k(cats.ALL = 全部)/ Does task x match filter value k (cats.ALL = every task)?"""
+        return k == cats.ALL or cats.filter_value(cats.task_key(x["category"], c.task_custom)) == k
 
     shown = [x for x in day_tasks if in_cat(x, cat)]
     # 進度卡上的鼓勵文字 / the encouraging text on the progress card
@@ -41,20 +42,25 @@ def tasks_screen(c, p):
     # Category filter chips; the little number = unfinished tasks in that category.
     # The 3 built-in + the user's own, then "+ Add" (no Others chip, so "+ Add" stays in view)
     chips = []
-    chip_icons = [("all", f'<img class="ico" src="{IMG}icon-all.svg" alt="">'),
-                  ("Study", f'<img class="ico" src="{IMG}icon-study.svg" alt="">'),
-                  ("Life", f'<img class="ico" src="{IMG}icon-life.svg" alt="">'),
-                  ("Health", f'<img class="ico" src="{IMG}icon-health.svg" alt="">')]
-    chip_icons += [(name, TAG_ICON) for name in c.task_custom]
-    for k, icon in chip_icons:
+    # 每格 = (篩選值, 顯示的文字, 圖示);「全部」是固定文字,其他是類別名稱
+    # Each chip = (filter value, text, icon); "All" is a fixed text, the others are category names
+    chip_icons = [(cats.ALL, t("all"), f'<img class="ico" src="{IMG}icon-all.svg" alt="">')]
+    chip_icons += [(k, c.cat(k), f'<img class="ico" src="{IMG}icon-{k.lower()}.svg" alt="">') for k in cats.TASK[:-1]]
+    chip_icons += [(cats.filter_value(name), c.cat(name), TAG_ICON) for name in c.task_custom]
+    for k, label, icon in chip_icons:
         n = sum(1 for x in day_tasks if not x["done"] and in_cat(x, k))
         count = f'<i class="count">{n}</i>' if n else ""
         chips.append(f'<button class="chip5" data-act="clCat" data-arg="{esc(k)}" aria-pressed="{pressed(cat == k)}">'
-                     f'{count}{icon}<span class="lbl">{esc(t(k))}</span></button>')
-    chips.append(f'<button class="chip5 add" data-act="openCats" data-arg="task"><span class="plus">＋</span>'
-                 f'<span class="lbl">{esc(t("add_category"))}</span></button>')
-    # 自訂類別多了放不下五格,就改成可以左右滑 / with custom ones it won't fit five columns, so it scrolls sideways
-    chip_box = "chips-scroll" if c.task_custom else "chips5"
+                     f'{count}{icon}<span class="lbl">{esc(label)}</span></button>')
+    add_chip = (f'<button class="chip5 add" data-act="openCats" data-arg="task"><span class="plus">＋</span>'
+                f'<span class="lbl">{esc(t("add_category"))}</span></button>')
+    # 沒有自訂類別:剛好五格。有自訂類別:類別可以左右滑,「＋ 新增」固定在最右邊(和 Expense 一樣)
+    # No custom ones: exactly five columns. With custom ones the chips scroll sideways and
+    # "+ Add" is pinned at the right end (same as Expense)
+    if c.task_custom:
+        chip_html = f'<div class="chips-row"><div class="chips-scroll">{"".join(chips)}</div>{add_chip}</div>'
+    else:
+        chip_html = f'<div class="chips5">{"".join(chips)}{add_chip}</div>'
 
     def pill(category):
         """類別標籤的底色(CSS 變數)/ The category label's background colour (a CSS variable)."""
@@ -63,16 +69,17 @@ def tasks_screen(c, p):
     def row(x):
         """一個任務的一列:勾選框、名稱與時間、類別標籤、垃圾桶
         One task row: tick box, name and time, category label, bin button."""
-        # 有開始時間才顯示時間,例如 "09:00–10:00" / show a time only if there's a start time
+        # 有開始時間才顯示時間,例如 "09:00–10:00";類別已經在右邊的標籤上,不再重複
+        # Show a time only if there's a start time, e.g. "09:00–10:00"; the pill already shows the category
         when = x["start"] + ("–" + x["end"] if x["end"] else "") if x["start"] else ""
-        sub = f"{esc(when)} · {esc(c.cat(x['category']))}" if when else esc(c.cat(x["category"]))
+        sub = f'<span class="s">{esc(when)}</span>' if when else ""
         return f"""
       <div class="list-row task-row {"done" if x["done"] else ""}">
         <button data-act="toggleTask" data-arg="{x["id"]}" aria-label="{esc(t("done"))}">{check_box(x["done"])}</button>
         <button class="row-main" data-act="editTask" data-arg="{x["id"]}">
           <img class="cat-ico" src="{task_icon(x["category"])}" alt="">
-          <span class="row-text"><span class="t">{esc(x["title"])}</span><span class="s">{sub}</span></span>
-          <span class="pill" style="background:{pill(x["category"])}">{esc(c.cat(x["category"]))}</span></button>
+          <span class="row-text"><span class="t">{esc(x["title"])}</span>{sub}</span>
+          <span class="pill" title="{esc(c.cat(x["category"]))}" style="background:{pill(x["category"])}">{esc(c.cat(x["category"]))}</span></button>
         <button class="trash" data-act="deleteTaskRow" data-arg="{x["id"]}" aria-label="{esc(t("delete"))}">{TRASH_ICON}</button>
       </div>"""
 
@@ -92,7 +99,7 @@ def tasks_screen(c, p):
     if not day_tasks:
         # 這天沒有任務:熊貓 + 「新增第一個任務」/ no tasks that day: panda + "Add your first task"
         body = f"""<div class="state" style="padding-top:20px">
-          <img class="panda" style="margin-bottom:16px" src="{IMG}panda-small.png" alt="">
+          {panda_img(style="margin-bottom:16px")}
           <h2 style="font-size:22px;margin-bottom:10px">{esc(t("empty_tasks_title"))}</h2>
           <p style="margin-bottom:24px">{esc(t("empty_tasks_text"))}</p>
           <button class="btn primary center" data-act="newTask">＋ {esc(t("add_first_task"))}</button></div>"""
@@ -100,8 +107,8 @@ def tasks_screen(c, p):
         todo_html = f'<div class="list-card">{todo_rows}</div>' if todo_rows else ""
         if not shown:
             todo_html = f'<div class="list-card"><p class="empty-msg">{esc(t("no_tasks_in_cat"))}</p></div>'
-        body = (f'<div class="{chip_box}">{"".join(chips)}</div>{banner}{todo_html}{done_html}'
-                f'<button class="btn primary big" style="margin-top:18px" data-act="newTask">'
+        body = (f'{chip_html}{banner}{todo_html}{done_html}'
+                f'<button class="btn primary big add-sticky" style="margin-top:18px" data-act="newTask">'
                 f'＋&nbsp; {esc(t("add_task"))}</button>')
 
     # 進度條寬度(%)/ progress bar width (%)
@@ -118,7 +125,7 @@ def tasks_screen(c, p):
         <div class="num">{done}<span>/</span>{len(day_tasks)}</div>
         <div class="note" style="color:var(--muted);margin-top:4px">{esc(t("tasks"))}</div>
         <div class="enc">{nl(enc)}</div>
-        <img class="panda" src="{IMG}panda-leaves.png" alt="">
+        {panda_img("panda-leaves.png")}
         <div class="bar"><i style="width:{width:.0f}%"></i></div>
       </div>
       <div class="cl-body">{body}</div>
@@ -135,7 +142,7 @@ def task_categories(c, p):
         f'<span style="flex:1">{esc(name)}</span>'
         f'<button class="trash" data-act="removeCategory" data-arg="{esc(name)}" aria-label="{esc(t("remove"))}">{TRASH_ICON}</button></div>'
         for name in c.task_custom) or f'<p class="empty-msg">{esc(t("no_custom"))}</p>'
-    builtin = "".join(f'<span class="pill" style="background:var(--pill-{k.lower()})">{esc(t(k))}</span>' for k in cats.TASK)
+    builtin = "".join(f'<span class="pill" style="background:var(--pill-{k.lower()})">{esc(c.cat(k))}</span>' for k in cats.TASK)
     return f"""<div class="screen"><div class="form-card">{title_row(t("task_categories_title"), t.lang == "zh")}
       <p class="note" style="margin:16px 0 10px">{nl(t("task_categories_sub"))}</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">{builtin}</div>
@@ -155,6 +162,9 @@ def task_form(c, p):
     # 「提醒我」只在有開始時間時出現(開始前 30 分鐘通知)
     # "Remind me" only shows once there's a start time (pings 30 min before it)
     remind = ""
+    # 新任務只能選今天或以後;編輯舊任務不限制,過去的任務也能改
+    # A new task can only pick today or later; editing has no limit, so past tasks stay editable
+    min_date = "" if p.get("id") else f' min="{db.today()}"'
     if d.get("start"):
         remind = (f'<button class="row-input switch-row" data-act="tRemind">'
                   f'<span style="flex:1"><b>{esc(t("remind_me"))}</b><small>{esc(t("remind_hint"))}</small></span>'
@@ -165,7 +175,7 @@ def task_form(c, p):
       <label class="field-label">{esc(t("task_name"))}</label>
       <label class="row-input tut-name"><input data-bind="title" maxlength="80" value="{esc(d.get("title"))}" placeholder="{esc(t("task_name_ph"))}"><span class="chev">›</span></label>
       <label class="field-label">{esc(t("date"))}</label>
-      <label class="row-input"><input type="date" data-bind="date" value="{esc(d.get("date"))}"><span class="chev">›</span></label>
+      <label class="row-input"><input type="date" data-bind="date"{min_date} value="{esc(d.get("date"))}"><span class="chev">›</span></label>
       <div class="two-col">
         <div><label class="field-label">{esc(t("start_time"))}</label>
           <label class="row-input"><input type="time" data-bind="start" value="{esc(d.get("start"))}"></label></div>
@@ -191,8 +201,9 @@ class TaskForm(Form):
         """表單一開始的內容 / Starting form values."""
         if record:
             return {k: record[k] for k in self.fields}
-        # 新任務:預設是 Check List 正在看的那天 / new task: defaults to the day Check List is showing
-        return {"title": "", "date": c.cl_date, "start": "", "end": "", "category": "Study", "note": "",
+        # 新任務:預設是 Check List 正在看的那天;那天已經過去就用今天
+        # New task: defaults to the day Check List is showing, or today if that day is past
+        return {"title": "", "date": max(c.cl_date, db.today()), "start": "", "end": "", "category": "Study", "note": "",
                 "remind": False}
 
     def save(self, item_id, payload):
@@ -205,4 +216,19 @@ class TaskForm(Form):
     def after_save(self, c, item_id, saved):
         """回到 Check List,切到存好的那天,並顯示「已新增 / 已更新」
         Back to Check List on the saved day, with an "added / updated" toast."""
-        return next_step(self.tab, "task_updated" if item_id else "task_added", ui={"cl": {"date": saved["date"]}})
+        return next_step(self.tab, "task_updated" if item_id else "task_added", ui={"cl": {"date": saved["date"]}},
+                         cheer=panda.cheer(c, "task"))
+
+
+def toggle_task(task_id, ui=None):
+    """/ui/toggle:勾選 / 取消勾選任務。變成完成時熊貓會加油;
+    那天的任務因此全部完成的話,就是大慶祝(big)。
+    /ui/toggle: tick or untick a task. When it becomes done the panda cheers; if that
+    makes every task on that day done, it's the big celebration."""
+    saved = db.toggle_task(task_id)
+    if not saved["done"]:
+        return {"task": saved, "cheer": None, "toast": None}
+    c = Ctx(ui, None)
+    day_done = all(t["done"] for t in db.list_tasks() if t["date"] == saved["date"])
+    return {"task": saved, "cheer": panda.cheer(c, "day_done" if day_done else "task_done", big=day_done),
+            "toast": ["task_done", {}]}

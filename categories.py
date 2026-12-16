@@ -17,6 +17,32 @@ TASK = ("Study", "Life", "Health", OTHERS)
 EXPENSE_BUILTIN = ("Food", "Transport", "Shopping")
 EXPENSE_FIXED = EXPENSE_BUILTIN + (OTHERS,)       # 不能被自訂類別重複使用的名字 / names a custom category may not reuse
 INCOME = ("Allowance", "Salary", OTHERS)
+BUILTIN = TASK + EXPENSE_FIXED + INCOME           # 所有內建名字 / every built-in name
+
+ALL = "all"                                       # 篩選「全部」的值(不是類別)/ the filter value for "everything" (not a category)
+
+
+def is_builtin(name):
+    """是不是內建類別。只有內建名字可以翻譯;使用者取的名字(包括已刪除的)要原樣顯示
+    Is this a built-in category? Only built-in names may be translated; a name the user
+    typed (also one that was deleted since) is shown exactly as it is."""
+    return name in BUILTIN
+
+
+def filter_value(name):
+    """篩選按鈕送出的值。自訂類別剛好叫 "all" 時多加一個空白,才不會和「全部」搞混
+    (存檔時名字前後的空白會去掉,所以不會有別的類別叫 "all ")
+    The value a filter chip sends. A custom category that is called "all" gets a space added,
+    so it isn't mistaken for "everything" (names are saved without spaces at the ends, so
+    no other category can be called "all ")."""
+    return name + " " if name == ALL else name
+
+
+def filter_choice(value, names):
+    """檢查畫面送來的篩選值:不在清單裡的(例如剛被刪掉的類別)就回到「全部」
+    Check a filter value sent by the screen: one that isn't on the list (e.g. a category
+    that was just deleted) goes back to "everything"."""
+    return value if value in [filter_value(x) for x in names] else ALL
 
 
 def task_key(name, custom=()):
@@ -61,9 +87,30 @@ class ExpenseCategories:
         return list(INCOME) if kind == "income" else self.all
 
     def normalize(self, draft):
-        """切換收入 / 支出後,類別不在新清單裡就換成第一個
-        After switching income ↔ expense, if the category isn't in the new list, pick the first one."""
-        options = self.options(draft.get("kind"))
-        if draft.get("category") not in options:
-            draft["category"] = options[0]
+        """讓草稿的類別符合收入 / 支出:
+        - 在清單裡 → 不變
+        - 和這筆紀錄原本存的一樣(draft["saved"])→ 不變,就算那個類別已經刪掉了
+        - 是另一邊清單裡的(剛切換收入 ↔ 支出)→ 換成第一個
+        - 其他 → Others
+        Make the draft's category fit income / expense:
+        - on the list → keep it
+        - the same as what this record had saved (draft["saved"]) → keep it, even if that
+          category was deleted since
+        - on the other side's list (income ↔ expense was just switched) → the first one
+        - anything else → Others"""
+        kind, name = draft.get("kind"), draft.get("category")
+        options = self.options(kind)
+        if name in options or self._is_saved(draft):
+            return draft
+        other = self.options("expense" if kind == "income" else "income")
+        draft["category"] = options[0] if name in other else OTHERS
         return draft
+
+    @staticmethod
+    def _is_saved(draft):
+        """收入 / 支出和類別都還是這筆紀錄原本的值?(saved 來自瀏覽器,所以先檢查格式)
+        Are the kind and category still the record's own? (saved comes from the browser,
+        so its shape is checked first)"""
+        saved, name = draft.get("saved"), draft.get("category")
+        return (isinstance(saved, dict) and isinstance(name, str) and name.strip() != ""
+                and saved.get("kind") == draft.get("kind") and saved.get("category") == name)

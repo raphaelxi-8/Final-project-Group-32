@@ -3,6 +3,7 @@ Shared pieces for Trackly screens: number/date formatting, Ctx (the data and sta
 screen needs), the screen registry, form modules and small reusable HTML parts."""
 
 import calendar
+import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from functools import cached_property
@@ -51,7 +52,8 @@ class Screen:
     One screen: the function that draws its HTML, which bottom tab to highlight, and
     whether it's a form (so leaving it asks about unsaved changes)."""
     fn: Callable
-    tab: Optional[str] = None
+    # 分頁名稱,或「參數 → 分頁名稱」的函式 / a tab name, or a function params → tab name
+    tab: Optional[str | Callable] = None
     form: bool = False
 
 
@@ -88,11 +90,13 @@ def find(items, item_id):
     raise db.NotFoundError(item_id)
 
 
-def next_step(root, toast, args=None, ui=None):
-    """存檔 / 刪除後要 app.js 做的事:回到哪個分頁(None = 留在原畫面)、ui 要改什麼、顯示哪個提示
+def next_step(root, toast, args=None, ui=None, cheer=None):
+    """存檔 / 刪除後要 app.js 做的事:回到哪個分頁(None = 留在原畫面)、ui 要改什麼、顯示哪個提示,
+    以及熊貓的加油話(cheer,見 panda.py;刪除時是 None)
     What app.js should do after a save / delete: which tab to go back to (None = stay),
-    what to change in ui, and which toast to show."""
-    return {"root": root, "ui": ui or {}, "toast": [toast, args or {}]}
+    what to change in ui, which toast to show, and the panda's cheer (see panda.py;
+    None after a delete)."""
+    return {"root": root, "ui": ui or {}, "toast": [toast, args or {}], "cheer": cheer}
 
 
 class Form:
@@ -177,12 +181,15 @@ def dollars(n):
 
 
 def _three_digits(x):
-    """大約留 3 位數字,去掉多餘的 0:1.28、12.3、128
-    Keep about 3 digits and drop trailing zeros: 1.28, 12.3, 128."""
-    if x >= 100:
-        return f"{x:.0f}"
-    decimals = 2 if x < 10 else 1
-    return f"{x:.{decimals}f}".rstrip("0").rstrip(".")
+    """大約留 3 位數字,去掉多餘的 0:1.28、12.3、128。
+    多的位數直接捨去(不四捨五入),所以不會比實際的數字大(99.99 → 99.9,不是 100)
+    Keep about 3 digits and drop trailing zeros: 1.28, 12.3, 128.
+    Extra digits are cut off (never rounded up), so it never shows more than the real value
+    (99.99 → 99.9, not 100)."""
+    decimals = 0 if x >= 100 else 2 if x < 10 else 1
+    # 加一點點 1e-9:避免 2.3 存成 2.2999999 被捨成 2.29 / the tiny 1e-9 stops 2.3 (stored as 2.2999999) becoming 2.29
+    cut = math.floor(x * 10 ** decimals + 1e-9) / 10 ** decimals
+    return f"{cut:.{decimals}f}".rstrip("0").rstrip(".") if decimals else f"{cut:.0f}"
 
 
 def short(n, lang="zh"):
@@ -192,10 +199,10 @@ def short(n, lang="zh"):
     n = float(n)
     a, sign = abs(n), "-" if n < 0 else ""
     # (從多少開始用, 除以多少, 單位) / (use from this size, divide by, unit)
-    # 快要進位時直接用下一個單位(999,999,999 → 1B,而不是 1000M)
-    # When it would round up, jump to the next unit (999,999,999 → 1B, not 1000M)
-    units = ([(9999.5e4, 1e8, "億"), (1e4, 1e4, "萬")] if lang == "zh"
-             else [(999.5e6, 1e9, "B"), (999.5e3, 1e6, "M"), (1e4, 1e3, "K")])
+    # 數字只捨去不進位,所以 999,999 → 99.9萬 / 999K,不會變成比實際大的 100萬 / 1M
+    # Digits are only cut, never rounded up, so 999,999 → 99.9萬 / 999K, never the bigger 100萬 / 1M
+    units = ([(1e8, 1e8, "億"), (1e4, 1e4, "萬")] if lang == "zh"
+             else [(1e9, 1e9, "B"), (1e6, 1e6, "M"), (1e4, 1e3, "K")])
     for start, size, unit in units:
         if a >= start:
             return f"{sign}{_three_digits(a / size)}{unit}"
@@ -209,13 +216,77 @@ def smart(n, lang="zh", limit=9):
     return (("-" if float(n) < 0 else "") + full) if len(full) <= limit else short(n, lang)
 
 
-def fit(text, base, box):
-    """讓一串數字塞得進 box 寬度(px)的字體大小;最大 base,最小 10px
-    A font size that makes the text fit in box pixels wide; at most base, at least 10px."""
-    # 數字約 0.62 個字寬,逗號 / 小數點較窄,中文字(萬、億)是一整個字寬
-    # Digits are about 0.62 of the font size wide, commas / dots narrower, Chinese characters a full width
-    width = sum(0.3 if ch in ",. " else 1.0 if ord(ch) > 0x2E80 else 0.62 for ch in str(text)) or 1
-    return max(10, min(base, int(box / width)))
+def text_em(text):
+    """一串字大約有幾個「字體大小」寬(1 = 和字體大小一樣寬)
+    About how many font-sizes wide a piece of text is (1 = as wide as the font size)."""
+    # 數字約 0.62 個字寬,逗號 / 小數點 / 空白較窄,大寫字母(K、M、B)較寬,中文字(萬、億)是一整個字寬
+    # Digits are about 0.62 of the font size wide, commas / dots / spaces narrower,
+    # capitals (K, M, B) wider, Chinese characters a full width
+    def one(ch):
+        if ch in ",.:  ":
+            return 0.3
+        if ord(ch) > 0x2E80:
+            return 1.0
+        return 0.8 if ch.isupper() else 0.62
+    return sum(one(ch) for ch in str(text)) or 1
+
+
+def fit(text, base, box, low=10):
+    """讓一串數字塞得進 box 寬度(px)的字體大小;最大 base,最小 low
+    A font size that makes the text fit in box pixels wide; at most base, at least low."""
+    return max(low, min(base, int(box / text_em(text))))
+
+
+# 畫面最窄要顧到多寬(px):360 寬的手機 + 「大」字體(放大 1.12 倍)≈ 320
+# The narrowest screen we plan for (px): a 360-wide phone with the "large" font (zoomed 1.12×) ≈ 320
+NARROW = 320
+
+
+@dataclass(frozen=True)
+class Amount:
+    """要顯示的金額:文字和字體大小(px)/ An amount to show: its text and font size (px)."""
+    text: str
+    px: int
+
+    @property
+    def html(self):
+        """放進 HTML 的寫法(不換行空白寫成 &nbsp;)/ The text for HTML (no-break spaces as &nbsp;)."""
+        return self.text.replace(NBSP, "&nbsp;")
+
+
+# 不換行的空白:"$ 120" 的 $ 和數字不會被拆到兩行 / a no-break space: "$ 120" never splits over two lines
+NBSP = " "
+
+def money_fit(n, lang="zh", base=20, box=100, low=10, prefix="$"):
+    """在 box 寬(px)的地方顯示金額:先縮小字體顯示完整數字;
+    要縮到比 low 還小才放得下時,才改用簡短寫法(1.23億 / 1.23M)。數字永遠不會被切掉。
+    Show an amount in a box px wide: shrink the font first and show the full number;
+    only when it would need a font smaller than low does it switch to the short form
+    (1.23億 / 1.23M). The number is never cut off.
+
+    box = 最窄的畫面(NARROW)時那個位置有多寬 / how wide that spot is on the narrowest screen (NARROW)
+    prefix = 數字前面的符號,例如 "$" 或 "+ " / what goes before the number, e.g. "$" or "+ "."""
+    n = float(n)
+    sign = "-" if n < 0 else ""
+    full = sign + prefix + money(abs(n))
+    if box / text_em(full) >= low:
+        return Amount(full, min(base, int(box / text_em(full))))
+    brief = sign + prefix + short(abs(n), lang)
+    # 簡短寫法最多 6、7 個字,一定放得下;萬一還是太寬也只縮小,不會超出
+    # The short form is at most 6–7 characters so it fits; if not, it only shrinks, never spills
+    return Amount(brief, max(1, min(base, int(box / text_em(brief)))))
+
+
+def fluid(text, base, share=1.0):
+    """隨盒子寬度變大小的字體(CSS):盒子要有 container-type(見 style.css 的 .fitbox),
+    字最大 base px,盒子窄的時候縮小到剛好塞得下。手機越寬字越大,窄的時候也不會被切掉。
+    share = 文字最多用盒子寬度的幾成(1.0 = 全部)。
+    A font size (CSS) that follows the box's width: the box needs container-type (see .fitbox
+    in style.css); at most base px, smaller when the box is narrow so the text just fits.
+    Wider phones get bigger text, and narrow ones never cut it off.
+    share = how much of the box's width the text may use (1.0 = all of it).
+    cqi = 盒子寬度的 1% / 1% of the box's width."""
+    return f"min({base}px, {96 * share / text_em(text):.2f}cqi)"
 
 
 def parse(iso):
@@ -244,10 +315,13 @@ def month_name(ym):
     return calendar.month_name[int(ym[5:7])]
 
 
-def period_label(t, period):
-    """日 / 週 / 月 / 年 的標籤("day" 顯示成 Today)
-    Label for day / week / month / year ("day" shows as "Today")."""
-    return t("today" if period == "day" else period)
+def period_label(t, period, now=True):
+    """日 / 週 / 月 / 年 的標籤("day" 顯示成 Today;now=False = 正在看別天,顯示成 Day)
+    Label for day / week / month / year ("day" shows as "Today", or as "Day" when
+    now=False, i.e. when looking at another day)."""
+    if period == "day":
+        return t("today" if now else "one_day")
+    return t(period)
 
 
 def pressed(flag):
@@ -308,6 +382,27 @@ def valid_day(value, fallback):
         return fallback
 
 
+# 長清單一次最多畫幾列;「顯示更多」每按一次再多這麼多列
+# The most rows a long list draws at once; each tap on "Show more" adds this many again
+EX_ROWS = 100
+SEARCH_ROWS = 50
+MAX_ROWS = 100_000
+
+
+def row_limit(value, step):
+    """畫面送來的列數上限:要是 step 到 MAX_ROWS 的整數,不然就用 step
+    The row limit sent by the screen: a whole number from step to MAX_ROWS, otherwise step."""
+    # True 在 Python 也算整數,所以另外排除 / True counts as an int in Python, so it's ruled out separately
+    ok = isinstance(value, int) and not isinstance(value, bool) and step <= value <= MAX_ROWS
+    return value if ok else step
+
+
+def more_button(act, limit, step, label):
+    """清單最後的「顯示更多」按鈕;data-arg = 下一次的上限
+    The "Show more" button at the end of a list; data-arg = the next limit."""
+    return f'<button class="more-btn" data-act="{act}" data-arg="{limit + step}">{esc(label)}</button>'
+
+
 class Ctx:
     """一次畫面需要的東西:翻譯、資料、介面狀態與表單草稿。
     Everything one screen needs: translations, data, UI state and the form draft.
@@ -323,11 +418,10 @@ class Ctx:
         # cl = Check List、ex = Expense、jr = Journal、cal = 日曆 / calendar
         cl, ex, jr, cal = (ui.get(k) or {} for k in ("cl", "ex", "jr", "cal"))
         self.cl_date = valid_day(cl.get("date"), self.day)
-        self.cl_cat = cl.get("cat", "all")
         self.cl_show_done = cl.get("showDone", True) is not False
         self.ex_period = ex.get("period") if ex.get("period") in PERIODS else "day"
         self.ex_ref = valid_day(ex.get("refDay"), self.day)
-        self.ex_cat = ex.get("cat", "all")
+        self.ex_limit = row_limit(ex.get("limit"), EX_ROWS)
         self.ex_asc = bool(ex.get("asc"))
         self.home_period = ui.get("homePeriod") if ui.get("homePeriod") in PERIODS else "day"
         self.jr_day = valid_day(jr.get("day"), self.day)
@@ -335,6 +429,8 @@ class Ctx:
         month = str(cal.get("month") or self.cal_sel[:7])
         self.cal_month = month if len(month) == 7 and valid_day(month + "-01", None) else self.cal_sel[:7]
         self.search = str(ui.get("search") or "")
+        self.search_limit = row_limit(ui.get("searchLimit"), SEARCH_ROWS)
+        self._cl_cat, self._ex_cat = cl.get("cat"), ex.get("cat")     # 還沒檢查,見 cl_cat / ex_cat / unchecked, see cl_cat / ex_cat
 
     # ---- 資料庫只在畫面真的用到時才讀(確認視窗、教學卡片只需要設定)
     # ---- The database is read only when a screen actually needs it (pop-ups and
@@ -372,6 +468,16 @@ class Ctx:
         """這位使用者自己新增的任務類別 / This user's own task categories."""
         return list(self.settings.get("task_categories") or [])
 
+    @cached_property
+    def cl_cat(self):
+        """Check List 目前的類別篩選 / The Check List's current category filter."""
+        return cats.filter_choice(self._cl_cat, cats.task_options(self.task_custom))
+
+    @cached_property
+    def ex_cat(self):
+        """Expense 目前的類別篩選 / Expense's current category filter."""
+        return cats.filter_choice(self._ex_cat, self.cats.all)
+
     def wd(self, iso):
         """星期幾的縮寫 / Short weekday name.
         Python's weekday() starts on Monday = 0, but the "weekdays" list starts on Sunday,
@@ -379,8 +485,12 @@ class Ctx:
         return self.t("weekdays")[(parse(iso).weekday() + 1) % 7]
 
     def cat(self, name):
-        """類別名稱的翻譯 / Translated category name."""
-        return self.t(name)
+        """要顯示的類別名稱:內建的才翻譯,使用者取的名字原樣顯示。
+        不要直接用 t(類別):叫 "date" 的類別會變成「日期 *」,叫 "hello" 的會讓畫面出錯。
+        The category name to show: only built-in ones are translated; the user's own names
+        stay as they are. Never use t(category) directly: a category called "date" would
+        show as "Date *", and one called "hello" would crash the screen."""
+        return self.t(name) if cats.is_builtin(name) else name
 
     # ---- 支出類別(內建 + 使用者自訂),規則在 categories.py
     # ---- Expense categories (built-in + custom); the rules are in categories.py
@@ -400,6 +510,13 @@ class Ctx:
             return exp_badge(group, size)
         return (f'<span class="cat-ico letter" style="width:{size}px;height:{size}px;background:{self.cat_color(group)}">'
                 f'{esc(group[:1].upper())}</span>')
+
+    @property
+    def ex_now(self):
+        """Expense 看的期間包含今天嗎?(從日曆選別天時是 False)
+        Does the period Expense shows include today? (False after picking another day on the calendar)"""
+        s = self.ex_summary[self.ex_period]
+        return s["start"] <= self.day <= s["end"]
 
     @cached_property
     def ex_summary(self):
@@ -466,10 +583,18 @@ def check_box(done, small=False):
     return f'<span class="check {"small" if small else ""}">{mark}</span>'
 
 
+def panda_img(file="panda-small.png", style=""):
+    """熊貓圖片;class="panda" 讓 app.js 點一下就彈跳(樣式在 style.css 的 .boing)
+    A panda picture; class="panda" lets app.js make it bounce when tapped (look: .boing in style.css).
+    裝飾用(alt=""),所以不加 tabindex / decorative (alt=""), so it gets no tabindex."""
+    style_attr = f' style="{esc(style)}"' if style else ""
+    return f'<img class="panda" src="{IMG}{file}" alt=""{style_attr}>'
+
+
 def state_screen(title, text, buttons, img="panda-small.png"):
     """置中的熊貓 + 標題 + 說明 + 按鈕(錯誤、找不到等狀態畫面)
     Centred panda + title + text + buttons (for error, not-found and similar screens)."""
-    return (f'<div class="screen state"><img class="panda" src="{IMG}{img}" alt="">'
+    return (f'<div class="screen state">{panda_img(img)}'
             f'<h2>{esc(title)}</h2><p>{nl(text)}</p>{buttons}</div>')
 
 

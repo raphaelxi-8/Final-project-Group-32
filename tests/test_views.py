@@ -4,6 +4,8 @@ import re
 import pytest
 
 import views
+from i18n import Translator
+from test_api import post_task
 
 DAY = "2026-11-18"          # a Wednesday
 UI = {"day": DAY}
@@ -19,11 +21,12 @@ def render(client, screen, params=None, ui=None, draft=None):
 def seed(client):
     """Some realistic data for the screens to show."""
     ids = {}
-    ids["task"] = client.post("/api/tasks", json={"title": "上課：資料結構", "date": DAY, "start": "09:00",
-                                                  "end": "", "category": "Study", "note": ""}).get_json()["id"]
-    client.post("/api/tasks", json={"title": "運動 30 分鐘", "date": DAY, "start": "18:00", "end": "",
-                                    "category": "Health", "note": ""})
-    client.post(f"/api/tasks/{ids['task']}/toggle")
+    # DAY 已經過去了,post_task 先排今天再改成 DAY / DAY is in the past, so post_task adds it for today, then edits it
+    ids["task"] = post_task(client, {"title": "上課：資料結構", "date": DAY, "start": "09:00",
+                                     "end": "", "category": "Study", "note": ""})["id"]
+    post_task(client, {"title": "運動 30 分鐘", "date": DAY, "start": "18:00", "end": "",
+                       "category": "Health", "note": ""})
+    client.post(f"/api/tasks/{ids['task']}/toggle", json={})
     ids["expense"] = client.post("/api/expenses", json={"title": "Lunch", "amount": 120, "category": "Food",
                                                         "kind": "expense", "date": DAY, "time": "12:30",
                                                         "note": "NTU Cafeteria"}).get_json()["id"]
@@ -83,7 +86,7 @@ def test_unknown_screen_is_rejected(client):
 
 def test_shell_page(client):
     html = client.get("/").get_data(as_text=True)
-    assert '<main id="view">' in html and "/static/app.js" in html
+    assert '<main id="view" data-strings="' in html and "/static/app.js" in html
     assert "Check List" in html and "Set" in html
 
 
@@ -117,6 +120,14 @@ def test_checklist_progress_and_filter(client):
 def test_checklist_empty_day(client):
     html = render(client, "tasks", ui={**UI, "cl": {"date": "2026-11-20"}})["html"]
     assert "今天留一點空白" in html and "新增第一個任務" in html
+
+
+def test_pandas_are_tappable(client):
+    """每隻熊貓都有 class="panda",app.js 才能讓牠彈跳 / every panda has class="panda" so app.js can bounce it."""
+    tasks = render(client, "tasks", ui={**UI, "cl": {"date": "2026-11-20"}})["html"]
+    assert tasks.count('<img class="panda" src="/static/img/panda-') == 2  # 空白狀態 + 進度卡 / empty state + progress card
+    for screen, params in (("about", None), ("tutorialDone", None), ("tutorial", {"step": 0})):
+        assert '<img class="panda"' in render(client, screen, params)["html"]
 
 
 def test_expense_screen_totals_trend_and_list(client):
@@ -199,7 +210,7 @@ def test_notifications_status(client):
 # ---------- user text is always escaped ----------
 def test_user_text_is_escaped(client):
     evil = '<img src=x onerror="alert(1)">'
-    client.post("/api/tasks", json={"title": evil, "date": DAY, "category": evil, "start": "", "end": "", "note": ""})
+    post_task(client, {"title": evil, "date": DAY, "category": evil, "start": "", "end": "", "note": ""})
     client.post("/api/expenses", json={"title": evil, "amount": 1, "category": "Food", "kind": "expense",
                                        "date": DAY, "time": "", "note": evil})
     client.post("/api/journals", json={"date": DAY, "mood": "sad", "title": evil, "body": evil, "tags": ["<b>x</b>"]})
@@ -213,9 +224,11 @@ def test_user_text_is_escaped(client):
 
 # ---------- drafts ----------
 def test_new_drafts_use_current_screen_state(client):
-    ui = {**UI, "now": "14:05", "cl": {"date": "2026-11-20"}, "ex": {"refDay": DAY}}
+    # Check List 看的是未來的一天(過去的日子會改成今天,見 test_forms)
+    # Check List shows a future day (a past day becomes today, see test_forms)
+    ui = {**UI, "now": "14:05", "cl": {"date": "2099-11-20"}, "ex": {"refDay": DAY}}
     task = client.post("/ui/draft", json={"kind": "task", "ui": ui}).get_json()
-    assert task["date"] == "2026-11-20" and task["category"] == "Study"
+    assert task["date"] == "2099-11-20" and task["category"] == "Study"
     exp = client.post("/ui/draft", json={"kind": "expense", "ui": ui}).get_json()
     assert exp["date"] == DAY and exp["time"] == "14:05" and exp["kind"] == "expense"
     exp = client.post("/ui/draft", json={"kind": "expense", "ui": {**ui, "ex": {"refDay": "2026-11-01"}}}).get_json()
@@ -260,6 +273,25 @@ def test_tutorial_cards(client):
     assert "08 / 08" in last and "完成 ♡" in last
     r = client.post("/ui/render", json={"screen": "tutorial", "params": {"step": 8}, "ui": UI})
     assert r.status_code == 400
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_tutorial_steps_explain_the_buttons(lang):
+    # 每一步都是 (標題, 2–4 行說明[, 2–4 行打開後的說明]),步數和 TUTORIAL 一樣,每一步都說要點哪裡
+    # Every step is (title, 2–4 lines of text[, 2–4 lines inside]), as many steps as TUTORIAL,
+    # and every step says what to tap
+    from i18n import LANGS
+    from views.onboarding import TUTORIAL_STEPS
+    steps = LANGS[lang]["tut"]
+    assert len(steps) == TUTORIAL_STEPS
+    tap = "點" if lang == "zh" else "tap"
+    for title, *texts in steps:
+        assert title and all(2 <= len(x.split("\n")) <= 4 for x in texts)
+        assert tap in texts[0].lower()
+        if len(texts) == 2:                          # 打開後:點 ‹ 回來 / inside: tap ‹ to come back
+            assert tap in texts[1].lower() and "‹" in texts[1]
+    # 選期間那一步列出四個期間 / the period step names all four periods
+    assert all(word in steps[4][1] for word in ("Today", "Week", "Month", "Year"))
 
 
 def test_welcome_flag(client):
@@ -308,7 +340,7 @@ def test_empty_name_error_is_translated(client):
 
 def test_reset_asks_for_name_again(client):
     client.put("/api/settings", json={"name": "阿明"})
-    client.post("/api/reset")
+    client.post("/api/reset", json={"confirm": True})
     assert render(client, "home")["needs_name"] is True
 
 
@@ -325,9 +357,9 @@ def test_checklist_done_section_counts_and_trash(client):
 
 
 def test_checklist_all_done_banner(client):
-    tid = client.post("/api/tasks", json={"title": "x", "date": DAY, "category": "Life",
-                                          "start": "", "end": "", "note": ""}).get_json()["id"]
-    client.post(f"/api/tasks/{tid}/toggle")
+    tid = post_task(client, {"title": "x", "date": DAY, "category": "Life",
+                             "start": "", "end": "", "note": ""})["id"]
+    client.post(f"/api/tasks/{tid}/toggle", json={})
     html = render(client, "tasks", ui={**UI, "cl": {"date": DAY}})["html"]
     assert "這天的任務都完成了，好棒" in html and "全部完成了" in html
 
@@ -355,7 +387,7 @@ def test_trend_new_when_nothing_before(client):
     client.post("/api/expenses", json={"title": "x", "amount": 10, "category": "Food", "kind": "expense",
                                        "date": DAY, "time": "", "note": ""})
     html = render(client, "expense")["html"]
-    assert "New" in html and "nothing yesterday" in html
+    assert "新紀錄" in html and "昨天沒有支出" in html
 
 
 def test_custom_categories_everywhere(client):
@@ -366,8 +398,9 @@ def test_custom_categories_everywhere(client):
                                        "date": DAY, "time": "", "note": ""})
     html = render(client, "expense")["html"]
     assert 'data-act="exCat" data-arg="Coffee"' in html and 'data-act="go" data-arg="categories"' in html
-    assert "Coffee<b>$&nbsp;90</b>" in html                        # own slice in the legend
-    assert "Others<b>$&nbsp;10</b>" in html                        # unknown category -> Others
+    stats = render(client, "stats")["html"]
+    assert '<span class="n">Coffee</span><b style="font-size:15px">90</b>' in stats   # own row in Statistics
+    assert '<span class="n">Others</span><b style="font-size:15px">10</b>' in stats   # unknown category -> Others
     only = render(client, "expense", ui={**UI, "ex": {"cat": "Coffee"}})["html"]
     assert "latte" in only and "gift" not in only
     picker = render(client, "pick", {"kind": "expenseCategory"}, draft={"kind": "expense", "category": "Coffee"})["html"]
@@ -439,11 +472,26 @@ def test_number_helpers():
     assert v.short(320) == "320" and v.short(9999) == "9,999"
     assert v.short(25000) == "2.5萬" and v.short(25000, "en") == "25K"
     assert v.short(128080554.43) == "1.28億" and v.short(128080554.43, "en") == "128M"
-    assert v.short(999999) == "100萬" and v.short(999999, "en") == "1M"
-    assert v.short(999999999, "en") == "1B" and v.short(-39191666) == "-3919萬"
+    assert v.short(999999) == "99.9萬" and v.short(999999, "en") == "999K"
+    assert v.short(999999999, "en") == "999M" and v.short(-39191666) == "-3919萬"
+    assert v.short(1000000) == "100萬" and v.short(1000000, "en") == "1M"
     assert v.dollars(-39191666.43) == "-$39,191,666.43"
     assert v.smart(4500000) == "4,500,000" and v.smart(123456789) == "1.23億"
     assert v.fit("$320", 42, 132) == 42 and v.fit("$123,456,789", 20, 104) < 20
+
+
+def test_short_never_rounds_up_past_the_real_value():
+    """簡短寫法只捨去:顯示的數字乘回單位,永遠不會比實際金額大
+    The short form only cuts digits: the shown number times its unit is never more than the real amount."""
+    import views as v
+    units = {"萬": 1e4, "億": 1e8, "K": 1e3, "M": 1e6, "B": 1e9}
+    for n in [10000, 19999, 99999, 999999, 1999999, 9999999, 99999999, 999999999, 1234567891, 23000, 115000000]:
+        for lang in ("zh", "en"):
+            text = v.short(n, lang)
+            shown = float(text[:-1].replace(",", "")) * units[text[-1]]
+            assert shown <= n, (n, lang, text)
+            # 也不能少太多:前 3 位數字是對的 / and not much less either: the first 3 digits are right
+            assert shown > n * 0.98, (n, lang, text)
 
 
 def test_big_amounts_are_shortened_where_space_is_tight(client):
@@ -453,15 +501,18 @@ def test_big_amounts_are_shortened_where_space_is_tight(client):
     client.post("/api/expenses", json={"title": "Pay", "amount": 88888888, "category": "Salary", "kind": "income",
                                        "date": DAY, "time": "", "note": ""})
     html = render(client, "expense")["html"]
-    assert re.search(r'class="amt" title="\$127,956,789"[^>]*>\$1.28億</div>', html)   # big total, shortened
-    assert "1.28億</b><small" in html                                               # donut center
-    assert "Shopping<b>$&nbsp;1.23億</b>" in html                                   # legend
-    assert "收入 $8889萬 · 結餘 -$3907萬" in html                                     # negative balance reads -$
+    # 簡短寫法只捨去不進位:127,956,789 → 1.27億 / the short form cuts, never rounds up: 127,956,789 → 1.27億
+    # 總支出卡片的左欄夠寬(圖例拿掉了),九位數還是完整顯示 / the total card's left column is wide enough now
+    # (no legend), so nine digits still show in full
+    assert re.search(r'class="amt" title="\$127,956,789"[^>]*>\$127,956,789</div>', html)
+    assert "1.27億</b><small" in html                                               # donut center
+    assert "Shopping</span><b" in render(client, "stats")["html"]                        # Statistics list
+    assert "收入 $8888萬 · 結餘 -$3906萬" in html                                     # negative balance reads -$
     assert ">+&nbsp;88,888,888</span>" in html and ">$&nbsp;123,456,789</span>" in html  # list keeps full numbers
     home = render(client, "home")["html"]
-    assert ">$1.28億</b>" in home
+    assert ">$1.27億</b>" in home
     client.put("/api/settings", json={"language": "en"})
-    assert "$128M" in render(client, "expense")["html"]
+    assert "$127M" in render(client, "home")["html"]                                # English short form
 
 
 # ---------- journal moods / inline errors / adding a category from the picker ----------
@@ -517,7 +568,7 @@ def test_expense_chips_have_add_instead_of_others(client):
 
 def test_checklist_chips_have_add_instead_of_others(client):
     client.put("/api/settings", json={"task_categories": ["Work"]})
-    client.post("/api/tasks", json={"title": "報告", "date": DAY, "start": "", "end": "", "category": "Work", "note": ""})
+    post_task(client, {"title": "報告", "date": DAY, "start": "", "end": "", "category": "Work", "note": ""})
     html = render(client, "tasks", ui={"day": DAY, "cl": {"date": DAY, "cat": "Work"}})["html"]
     chips = re.findall(r'data-act="(clCat|openCats)" data-arg="([^"]+)"', html)
     assert [arg for _, arg in chips] == ["all", "Study", "Life", "Health", "Work", "task"]
@@ -534,3 +585,158 @@ def test_task_categories_screen(client):
     client.put("/api/settings", json={"task_categories": ["Work"]})
     html = render(client, "taskCategories")["html"]
     assert "Work" in html and "任務類別" in html and 'data-act="removeCategory"' in html
+
+
+def test_custom_task_category_end_to_end(client):
+    # 1. 在設定加一個自己的類別(app.js 的 addCategory 也是這樣存)
+    # 1. add your own category in settings (the same call app.js's addCategory makes)
+    assert client.put("/api/settings", json={"task_categories": ["Work"]}).status_code == 200
+    assert "Work" in render(client, "taskCategories")["html"]
+    # 2. 任務表單的類別清單裡有它 / 2. the task form's category picker offers it
+    pick = render(client, "pick", {"kind": "taskCategory"}, draft={"category": "Study"})["html"]
+    assert 'data-act="pickValue" data-arg="Work"' in pick
+    # 3. 選了它的表單會顯示它,也能存檔 / 3. a form with it picked shows it and saves it
+    draft = client.post("/ui/draft", json={"kind": "task", "ui": UI}).get_json()
+    draft.update(title="週報", category="Work")
+    assert ">Work<" in render(client, "taskForm", draft=draft)["html"]
+    r = client.post("/ui/submit", json={"kind": "task", "id": None, "draft": draft, "ui": UI})
+    assert r.status_code == 200, r.get_json()
+    [saved] = client.get("/api/data").get_json()["tasks"]
+    assert saved["category"] == "Work"
+    # 4. Check List 有它的篩選按鈕,數字是 1,篩選後看得到任務
+    # 4. Check List has its filter chip with a count of 1, and the filter shows the task
+    html = render(client, "tasks", ui={**UI, "cl": {"date": saved["date"], "cat": "Work"}})["html"]
+    assert re.search(r'data-act="clCat" data-arg="Work" aria-pressed="true"><i class="count">1</i>', html)
+    assert "週報" in html
+
+
+def test_task_row_subtitle_is_only_the_time(client):
+    # 類別只在右邊的標籤顯示一次 / the category shows once, on the pill
+    post_task(client, {"title": "上課", "date": DAY, "start": "09:00", "end": "10:00", "category": "Study", "note": ""})
+    post_task(client, {"title": "散步", "date": DAY, "start": "", "end": "", "category": "Health", "note": ""})
+    html = render(client, "tasks", ui={**UI, "cl": {"date": DAY}})["html"]
+    assert '<span class="s">09:00–10:00</span>' in html
+    assert html.count('class="s"') == 1                     # no time, no subtitle
+    rows = re.findall(r'<span class="row-text">(.*?)</span></span>', html)
+    assert rows and not any("Study" in r or "Health" in r for r in rows)   # not under the title...
+    assert '">Study</span></button>' in html and '">Health</span></button>' in html   # ...only on the pill
+
+
+def test_task_form_date_min_only_for_new_tasks(client):
+    import db
+    draft = client.post("/ui/draft", json={"kind": "task", "ui": UI}).get_json()
+    new = render(client, "taskForm", draft=draft)["html"]
+    assert f'data-bind="date" min="{db.today()}"' in new
+    tid = post_task(client, {"title": "舊的", "date": DAY, "start": "", "end": "", "category": "Study", "note": ""})["id"]
+    draft = client.post("/ui/draft", json={"kind": "task", "id": tid, "ui": UI}).get_json()
+    edit = render(client, "taskForm", {"id": tid}, draft=draft)["html"]
+    assert "min=" not in edit and f'value="{DAY}"' in edit
+
+
+# ---------- 測試者回報的修正 / fixes from the tester's report ----------
+def test_checklist_add_chip_is_pinned_once_custom_categories_exist(client):
+    post_task(client, {"title": "報告", "date": DAY, "start": "", "end": "", "category": "Study", "note": ""})
+    # 沒有自訂類別:五格,「＋ 新增」是最後一格 / no custom ones: five columns, "+ Add" is the last
+    html = render(client, "tasks", ui={"day": DAY, "cl": {"date": DAY}})["html"]
+    assert re.search(r'<div class="chips5">.*data-act="openCats" data-arg="task".*?</div>', html, re.S)
+    # 有自訂類別:類別在可捲動的那一格,「＋ 新增」固定在外面(和 Expense 一樣)
+    # With custom ones: the chips scroll, "+ Add" is pinned outside the scroller (same as Expense)
+    client.put("/api/settings", json={"task_categories": ["Work", "Reading", "Gym"]})
+    html = render(client, "tasks", ui={"day": DAY, "cl": {"date": DAY}})["html"]
+    row = re.search(r'<div class="chips-row"><div class="chips-scroll">(.*?)</div>(.*?)</div>', html, re.S)
+    assert row and 'data-act="openCats"' not in row.group(1) and 'data-arg="Gym"' in row.group(1)
+    assert 'class="chip5 add" data-act="openCats" data-arg="task"' in row.group(2)
+
+
+def test_home_expense_card_shows_the_full_total_when_it_fits(client):
+    client.post("/api/expenses", json={"title": "Big", "amount": 999999, "category": "Food", "kind": "expense",
+                                       "date": DAY, "time": "", "note": ""})
+    html = render(client, "home")["html"]
+    total = re.search(r'<div class="mini-total">(.*?)</div>', html, re.S).group(1)
+    assert ">$999,999</b>" in total                          # the big total in full, not "$100萬"
+    # 甜甜圈中間不用小於 10px 的字:改用簡短寫法(只捨去,不會變成 100萬)
+    # The donut centre never uses tiny text: it shortens instead (cut down, never "100萬")
+    assert re.search(r'font:700 (\d+)px var\(--font\)">99\.9萬</b>', total)
+    assert all(int(px) >= 10 for px in re.findall(r'font:700 (\d+)px', total))
+
+
+def test_expense_total_card_has_no_category_list(client):
+    """總支出卡片只留總金額、趨勢和甜甜圈;類別清單在 Statistics 頁
+    The total card keeps only the total, the trend and the donut; the category list is on Statistics."""
+    for amount, cat in [(999999, "Food"), (12345, "Transport"), (88, "Shopping")]:
+        client.post("/api/expenses", json={"title": "x", "amount": amount, "category": cat, "kind": "expense",
+                                           "date": DAY, "time": "", "note": ""})
+    for lang in ("zh", "en"):
+        client.put("/api/settings", json={"language": lang})
+        html = render(client, "expense")["html"]
+        card = re.search(r'<button class="total-card" data-act="openStats">(.*?)</button>', html, re.S).group(1)
+        assert "legend" not in card and 'class="n"' not in card
+        assert 'class="amt"' in card and 'class="trend"' in card and 'class="donut"' in card
+        stats = render(client, "stats")["html"]
+        assert stats.count('<div class="r">') >= 4                    # Food, Transport, Shopping, Others
+
+
+def home_legend(html):
+    """首頁 Expense 小卡的圖例部分 / the legend part of the Home Expense mini card."""
+    return re.search(r'<div class="mini-legend">(.*?)</div>\s*</div>\s*</div></div>$', html, re.S).group(1)
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_home_expense_card_lists_only_spent_categories(client, lang):
+    client.put("/api/settings", json={"language": lang})
+    client.post("/api/expenses", json={"title": "x", "amount": 120, "category": "Food", "kind": "expense",
+                                       "date": DAY, "time": "", "note": ""})
+    client.post("/api/expenses", json={"title": "y", "amount": 30, "category": "Shopping", "kind": "expense",
+                                       "date": DAY, "time": "", "note": ""})
+    html = render(client, "home")["html"]
+    legend = home_legend(html)
+    names = re.findall(r'<span class="n">(.*?)</span>', legend)
+    t = Translator(lang)
+    assert names == [t("Food"), t("Shopping")]                       # $0 Transport / Others are not listed
+    assert t("Transport") not in legend and t("no_spending_yet") not in html
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_home_expense_card_says_so_when_nothing_was_spent(client, lang):
+    client.put("/api/settings", json={"language": lang})
+    # 前一天有花費,但今天沒有 / money was spent the day before, but not today
+    client.post("/api/expenses", json={"title": "x", "amount": 50, "category": "Food", "kind": "expense",
+                                       "date": "2026-11-17", "time": "", "note": ""})
+    html = render(client, "home")["html"]
+    t = Translator(lang)
+    legend = home_legend(html)
+    assert legend == f'<p class="mini-empty">{t("no_spending_yet")}</p>'
+    assert ">$0</b>" in html                                         # the total is still shown
+    assert 'class="donut"' in html                                   # and the (pale) donut
+    # 換成本月就看得到那筆 / switching to the month shows it
+    month = render(client, "home", ui={**UI, "homePeriod": "month"})["html"]
+    assert t("no_spending_yet") not in month and t("Food") in home_legend(month)
+
+
+def test_zh_expense_texts_are_chinese_and_use_lei_bie(client):
+    client.post("/api/expenses", json={"title": "x", "amount": 50, "category": "Food", "kind": "expense",
+                                       "date": DAY, "time": "", "note": ""})
+    html = render(client, "expense")["html"]
+    assert "新紀錄" in html and "昨天沒有支出" in html and "nothing yesterday" not in html
+    assert "支出類別" in render(client, "categories")["html"]
+    assert "支出類型" not in render(client, "settings")["html"]
+    client.put("/api/settings", json={"language": "en"})
+    html = render(client, "expense")["html"]
+    assert ">New<" in html and "nothing yesterday" in html
+
+
+def test_row_delete_modal_says_plain_cancel(client):
+    # 從列表刪除:只寫「取消」 / deleting from a list: just "Cancel"
+    html = render(client, "modal", {"kind": "deleteTask"})["html"]
+    assert '<button class="btn soft" data-m="cancel">取消</button>' in html
+    # 從編輯表單刪除、或離開表單:「取消，繼續編輯」 / from an edit form, or leaving one: "Cancel, keep editing"
+    assert "取消，繼續編輯" in render(client, "modal", {"kind": "deleteTask", "editing": True})["html"]
+    assert "取消，繼續編輯" in render(client, "modal", {"kind": "leave"})["html"]
+    client.put("/api/settings", json={"language": "en"})
+    assert 'data-m="cancel">Cancel</button>' in render(client, "modal", {"kind": "deleteExpense"})["html"]
+
+
+def test_category_picker_lights_up_its_forms_tab(client):
+    assert render(client, "pick", {"kind": "taskCategory"}, draft={"category": "Study"})["tab"] == "tasks"
+    assert render(client, "pick", {"kind": "expenseCategory"},
+                  draft={"kind": "expense", "category": "Food"})["tab"] == "expense"

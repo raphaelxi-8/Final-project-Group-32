@@ -3,7 +3,7 @@ Settings tab: profile, theme, font size, language, reminders, data."""
 
 import db
 
-from .ui import (IMG, avatar_choices, avatar_src, draft_avatar, esc, nl, pressed, primary, screen, smart,
+from .ui import (avatar_choices, avatar_src, draft_avatar, esc, nl, panda_img, pressed, primary, screen, smart,
     title_row)
 
 
@@ -153,7 +153,7 @@ def about(c, p):
     """關於 Trackly / About Trackly."""
     t = c.t
     return f"""<div class="screen">{title_row(t("about_title"))}
-      <div style="text-align:center"><img src="{IMG}panda-small.png" alt="" style="width:100px;height:60px;object-fit:cover;margin:60px auto 50px;border-radius:6px">
+      <div style="text-align:center">{panda_img(style="width:100px;height:60px;object-fit:cover;margin:60px auto 50px;border-radius:6px")}
         <h2 style="font:700 34px var(--font);margin:0 0 12px">Trackly</h2>
         <p style="font:400 17px var(--font);margin:0 0 40px">{esc(t("tagline"))}</p></div>
       <p class="note">{esc(t("about_text"))}</p><p class="note" style="margin-bottom:40px">{nl(t("about_more"))}</p>

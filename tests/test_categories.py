@@ -67,3 +67,30 @@ def test_task_key_knows_custom():
     assert cats.task_key("Work", ["Work"]) == "Work"
     assert cats.task_key("Work") == "Others"
     assert cats.task_options(["Work"]) == ["Study", "Life", "Health", "Work", "Others"]
+
+
+# ---------- 內建名字與篩選值 / built-in names and filter values ----------
+def test_only_built_in_names_are_built_in():
+    for name in cats.TASK + cats.EXPENSE_FIXED + cats.INCOME:
+        assert cats.is_builtin(name)
+    for name in ("hello", "date", "all", "food", "", None, 5, []):
+        assert not cats.is_builtin(name)
+
+
+def test_filter_choice_keeps_known_values_only():
+    names = ["Food", "all"]
+    assert cats.filter_choice("Food", names) == "Food"
+    assert cats.filter_choice("all", names) == cats.ALL
+    assert cats.filter_choice(cats.filter_value("all"), names) == cats.filter_value("all") != cats.ALL
+    assert cats.filter_choice("Gone", names) == cats.filter_choice(None, names) == cats.ALL
+
+
+def test_normalize_keeps_the_records_own_category():
+    c = cats.ExpenseCategories([])
+    saved = {"kind": "expense", "category": "Pets"}
+    assert c.normalize({"kind": "expense", "category": "Pets", "saved": saved})["category"] == "Pets"
+    assert c.normalize({"kind": "income", "category": "Pets", "saved": saved})["category"] == "Others"
+    assert c.normalize({"kind": "expense", "category": "Gone", "saved": saved})["category"] == "Others"
+    assert c.normalize({"kind": "expense", "category": "Gone"})["category"] == "Others"
+    # 另一邊清單裡的 → 第一個 / on the other side's list → the first one
+    assert c.normalize({"kind": "expense", "category": "Salary", "saved": saved})["category"] == "Food"

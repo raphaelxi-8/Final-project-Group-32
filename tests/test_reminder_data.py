@@ -9,7 +9,7 @@ import db
 
 
 def task(**kw):
-    d = {"title": "Study", "date": "2026-11-28", "start": "09:00", "end": "",
+    d = {"title": "Study", "date": "2099-11-28", "start": "09:00", "end": "",
          "category": "Study", "note": ""}
     d.update(kw)
     return d
@@ -46,7 +46,7 @@ def recorder(monkeypatch):
 
 def test_on_change_called_for_task_and_settings_writes(client, recorder):
     t = client.post("/api/tasks", json=task()).get_json()
-    client.post(f"/api/tasks/{t['id']}/toggle")
+    client.post(f"/api/tasks/{t['id']}/toggle", json={})
     client.delete(f"/api/tasks/{t['id']}")
     client.put("/api/settings", json={"notify_time": "13:00"})
     assert recorder == ["tasks", "tasks", "tasks", "settings"]

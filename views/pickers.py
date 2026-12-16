@@ -18,7 +18,8 @@ PICKERS = {
 }
 
 
-@screen("pick")
+# 類別清單亮它的表單所在的分頁 / the category list lights up the tab of the form it came from
+@screen("pick", tab=lambda p: "expense" if p.get("kind") == "expenseCategory" else "tasks")
 def pick(c, p):
     """選項清單(設計稿:任務類別 / 支出類別)
     A list of options (in the design: task category / expense category).
@@ -30,16 +31,19 @@ def pick(c, p):
         f'{esc(c.cat(o))}</button>' for o in options(c))
     # 支出 / 任務類別:清單下面可以直接新增自己的類別(把 Others 再分細),新增後馬上選它
     # Expense / task categories: add your own right under the list (to split up Others); it's picked right away
+    # 新增那一列就像清單的最後一項(虛線框 + ＋),一眼就看得到
+    # The add row looks like the list's last item (dashed box + "＋"), so it's easy to spot
     add = ""
     if (p.get("kind") == "taskCategory" or
             (p.get("kind") == "expenseCategory" and c.draft.get("kind") != "income")):
-        add = (f'<label class="field-label" style="margin-top:28px">{esc(c.t("new_category"))}</label>'
-               f'<div class="tag-custom"><input class="box" id="category-input" maxlength="20" '
-               f'placeholder="{esc(c.t("category_ph"))}"><button data-act="addCategory" data-arg="pick">'
-               f'{esc(c.t("add"))}</button></div>')
+        add = (f'<div class="add-option"><label class="add-label" for="category-input">'
+               f'<span class="plus">＋</span>{esc(c.t("new_category"))}</label>'
+               f'<div class="add-row"><input id="category-input" maxlength="20" '
+               f'placeholder="{esc(c.t("task_category_ph" if p.get("kind") == "taskCategory" else "category_ph"))}"><button data-act="addCategory" data-arg="pick">'
+               f'{esc(c.t("add"))}</button></div></div>')
     return (f'<div class="screen">{title_row(c.t(title), c.t.lang == "zh")}'
             f'<p class="note" style="margin-top:28px">{esc(c.t("pick_one"))}</p>'
-            f'<div class="options">{items}</div>{add}</div>')
+            f'<div class="options">{items}{add}</div></div>')
 
 
 @screen("calendar")

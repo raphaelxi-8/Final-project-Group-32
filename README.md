@@ -15,7 +15,7 @@
 | **Check List** | 依日期新增 / 編輯 / 刪除任務(含開始、結束時間),勾選完成,已完成的收進「已完成」區,依類別篩選(顯示未完成數量),完成進度條 |
 | **Expense** | 記錄支出與收入(含時間),Today / Week / Month / Year 統計、甜甜圈圖、和上一期比較、**每月預算**、**自訂支出類別**、月曆、Statistics 頁 |
 | **Journal** | 寫日記(心情、標題、內容、照片、標籤),週曆、月曆、搜尋、日記詳細頁 |
-| **Set** | 個人資料(名字、頭像)、淺色 / 深色主題開關、字體大小、繁體中文 / English、提醒時間、每月預算、支出類型、資料管理、重新播放教學 |
+| **Set** | 個人資料(名字、頭像)、淺色 / 深色主題開關、字體大小、繁體中文 / English、提醒時間、每月預算、支出類別、資料管理、重新播放教學 |
 
 第一次開啟時會先請使用者 **輸入自己的名字、選頭像**,接著是歡迎畫面與 **8 步驟互動教學**(做完每一步會自動進到下一步,最後有完成畫面)。
 儲存後畫面上方會跳出提示泡泡(例如「✓ 已新增任務」)。在電腦上開啟時,App 會顯示成一支手機的樣子。
@@ -44,11 +44,10 @@
 
 資料存在電腦上,手機用瀏覽器連到電腦:
 
-1. 打開 `app.py`,把最下面的 `host="127.0.0.1"` 改成 `host="0.0.0.0"`(預設只有這台電腦能連)。
-2. 電腦執行 `python app.py`。Windows 若詢問網路權限,選 **私人網路**。
-3. 電腦執行 `ipconfig`,找到 **IPv4 位址**,例如 `192.168.1.23`。
-4. 手機連 **同一個 Wi-Fi**,瀏覽器開 `http://192.168.1.23:5050`(換成你的位址)。
-5. 想要像 App 一樣:瀏覽器選單 →「加入主畫面」。
+1. 電腦執行 `python app.py`(`app.py` 已設定 `host="0.0.0.0"`,同一個網路的手機都連得到)。Windows 若詢問網路權限,選 **私人網路**。
+2. 電腦執行 `ipconfig`,找到 **IPv4 位址**,例如 `192.168.1.23`。
+3. 手機連 **同一個 Wi-Fi**,瀏覽器開 `http://192.168.1.23:5050`(換成你的位址)。
+4. 想要像 App 一樣:瀏覽器選單 →「加入主畫面」。
 
 > 學校 / 公共 Wi-Fi 常常不讓裝置互連。連不上時,改用手機熱點,讓電腦連手機的熱點。
 
@@ -138,11 +137,10 @@ Fonts come from Google Fonts, so the computer needs internet for the exact desig
 
 ### Run it on a phone
 
-1. In `app.py`, change `host="127.0.0.1"` to `host="0.0.0.0"` (by default only this computer can connect).
-2. Run `python app.py`; if Windows asks, allow **Private networks**.
-3. Run `ipconfig` and note the **IPv4 Address**, e.g. `192.168.1.23`.
-4. On a phone on the **same Wi-Fi**, open `http://192.168.1.23:5050`.
-5. Optional: browser menu → "Add to Home Screen".
+1. Run `python app.py` (`app.py` already uses `host="0.0.0.0"`, so phones on the same network can connect); if Windows asks, allow **Private networks**.
+2. Run `ipconfig` and note the **IPv4 Address**, e.g. `192.168.1.23`.
+3. On a phone on the **same Wi-Fi**, open `http://192.168.1.23:5050`.
+4. Optional: browser menu → "Add to Home Screen".
 
 School/public Wi-Fi often blocks this; use the phone's hotspot instead.
 

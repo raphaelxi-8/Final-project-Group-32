@@ -90,6 +90,18 @@ def connect():
         conn.close()
 
 
+@contextmanager
+def _write_transaction():
+    """「先讀再寫」用的連線:一開始就拿到寫入權,別人要等我們寫完才能寫(讀到的值不會過時)。
+    BEGIN IMMEDIATE = 現在就開始交易並鎖住寫入。
+    A connection for "read, then write": it takes the write lock first, so nobody else can
+    write until we're done (what we read can't go stale).
+    BEGIN IMMEDIATE = start the transaction now and lock writing."""
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+
+
 def today():
     """今天的日期字串 "YYYY-MM-DD" / Today's date as "YYYY-MM-DD"."""
     return date.today().isoformat()
@@ -156,14 +168,12 @@ def _move_reminder_to_noon():
     after that, whatever time the user picks is left alone."""
     if _kv_get("notify_noon_migrated"):
         return
-    try:
-        saved = json.loads(_kv_get("settings", "{}"))
-    except ValueError:
-        saved = {}
-    if saved.get("notify_time") == "20:00":
-        saved["notify_time"] = "12:00"
-        _kv_set("settings", json.dumps(saved, ensure_ascii=False))
-    _kv_set("notify_noon_migrated", "1")
+    with _write_transaction() as conn:
+        saved = _saved_settings(conn)
+        if saved.get("notify_time") == "20:00":
+            saved["notify_time"] = "12:00"
+            _kv_set("settings", json.dumps(saved, ensure_ascii=False), conn)
+        _kv_set("notify_noon_migrated", "1", conn)
 
 
 # ---------- 資料改變時通知 / Change hook ----------
@@ -426,7 +436,13 @@ def list_tasks():
 
 
 def add_task(d):
+    """新增任務;新任務只能排今天或以後(編輯舊任務用 update_task,過去的日期也可以)
+    Add a task. A new task can only be for today or later (update_task, for editing,
+    still accepts past dates)."""
     fields = _task_fields(d)
+    # 日期字串可以直接比大小(見檔案開頭)/ date strings compare in date order (see the top of this file)
+    if fields[1] < today():
+        raise ValueError("New tasks can't be in the past")
     with connect() as conn:
         cur = conn.execute(
             "INSERT INTO tasks (title, date, start_time, end_time, category, note, remind) "
@@ -621,18 +637,24 @@ def delete_journal(journal_id):
 # ---------- 心情(kv 表裡的 "mood:YYYY-MM-DD")/ Mood (stored in kv as "mood:YYYY-MM-DD") ----------
 # kv = key-value:一個名字對一個值,像 Python 的 dict
 # kv = key-value: one name maps to one value, like a Python dict
-def _kv_get(key, default=None):
-    with connect() as conn:
-        row = conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+# conn:已經在交易裡就把連線傳進來,沒傳就自己開一個
+# conn: pass the connection when already inside a transaction; otherwise one is opened here
+def _kv_get(key, default=None, conn=None):
+    if conn is None:
+        with connect() as conn:
+            return _kv_get(key, default, conn)
+    row = conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
     return row["value"] if row else default
 
 
-def _kv_set(key, value):
+def _kv_set(key, value, conn=None):
+    if conn is None:
+        with connect() as conn:
+            return _kv_set(key, value, conn)
     # 沒有就新增,已經有就更新("upsert")/ insert if missing, otherwise update ("upsert")
-    with connect() as conn:
-        conn.execute(
-            "INSERT INTO kv (key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+    conn.execute(
+        "INSERT INTO kv (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 
 
 def get_mood(day):
@@ -646,14 +668,25 @@ def set_mood(day, mood):
 
 
 # ---------- 設定(kv 表裡的 "settings",存成 JSON)/ Settings (kv "settings", stored as JSON) ----------
+def _saved_settings(conn=None):
+    """資料庫裡真的存過的設定(沒有預設值);內容壞掉就當作沒存過
+    Only the settings really stored in the db (no defaults); corrupt content counts as none."""
+    try:
+        saved = json.loads(_kv_get("settings", "{}", conn))
+    except ValueError:
+        saved = None
+    return saved if isinstance(saved, dict) else {}
+
+
+def _with_defaults(saved):
+    """補上沒存過的設定的預設值 / Fill in the defaults for settings never saved."""
+    return {key: saved.get(key, default) for key, (default, _) in SETTINGS.items()}
+
+
 def get_settings():
     """存過的設定;沒存過的欄位用預設值
     The saved settings; anything never saved uses its default."""
-    try:
-        saved = json.loads(_kv_get("settings", "{}"))
-    except ValueError:
-        saved = {}
-    return {key: saved.get(key, default) for key, (default, _) in SETTINGS.items()}
+    return _with_defaults(_saved_settings())
 
 
 def _budget(value):
@@ -744,35 +777,79 @@ SETTINGS = {
 }
 
 
+def _update_settings(changes_for, avatar_data=None):
+    """所有改設定的動作都走這裡:讀出 → 檢查 → 寫回是同一個交易,兩支手機同時改也不會互相蓋掉。
+    changes_for(目前的設定) 回傳要改的欄位。只存「以前存過的 + 這次送來的」,沒碰過的不存預設值。
+    Every settings change goes through here: read → check → write is one transaction, so two
+    phones changing settings at the same time can't overwrite each other.
+    changes_for(current settings) returns the fields to change. Only what was saved before plus
+    what was sent is stored; defaults of untouched settings are not."""
+    with _write_transaction() as conn:
+        saved = _saved_settings(conn)
+        for key, value in changes_for(_with_defaults(saved)).items():
+            # 找這個設定的檢查函式;不認得的設定就是錯誤
+            # Look up this setting's check function; an unknown setting is an error
+            check = SETTINGS.get(key, (None, None))[1]
+            if check is None:
+                raise ValueError(f"Unknown setting: {key}")
+            saved[key] = check(value)
+        if avatar_data:
+            saved["avatar"] = "custom"
+        s = _with_defaults(saved)
+        old_photo = s["avatar_photo"]
+        if s["avatar"] == "custom" and not avatar_data and not old_photo:
+            raise ValueError("Please choose a photo")
+        # 換回熊貓 / 照片時,刪掉上傳的頭像
+        # When switching back to the panda / photo avatar, delete the uploaded one
+        with _photo_swap(old_photo, avatar_data, remove=s["avatar"] != "custom") as photo:
+            if photo != old_photo:
+                saved["avatar_photo"] = photo
+            # ensure_ascii=False:中文直接存,不會變成 \u4e2d 這種樣子
+            # ensure_ascii=False: Chinese is stored as-is instead of \u4e2d escapes
+            _kv_set("settings", json.dumps(saved, ensure_ascii=False), conn)
+            # 在這裡就 commit:_photo_swap 結束時會刪舊照片,那時新設定一定要已經存好
+            # Commit right here: _photo_swap deletes the old photo when it ends, and by then
+            # the new settings must already be saved
+            conn.commit()
+    _changed("settings")
+    return _with_defaults(saved)
+
+
 def set_settings(d):
-    """只更新有送來的欄位。
+    """只更新有送來的欄位,回傳全部設定。
     頭像照片用 avatar_data(圖片的 data URL)上傳,會自動把 avatar 設成 custom。
-    Only the fields that were sent are updated.
+    Only the fields that were sent are updated; returns all settings.
     An avatar photo is uploaded as avatar_data (a data URL), which sets avatar to "custom"."""
-    s = get_settings()
     d = dict(d)
     avatar_data = d.pop("avatar_data", None)
-    for key, value in d.items():
-        # 找這個設定的檢查函式;不認得的設定就是錯誤
-        # Look up this setting's check function; an unknown setting is an error
-        check = SETTINGS.get(key, (None, None))[1]
-        if check is None:
-            raise ValueError(f"Unknown setting: {key}")
-        s[key] = check(value)
+    return _update_settings(lambda current: d, avatar_data)
 
-    if avatar_data:
-        s["avatar"] = "custom"
-    elif s["avatar"] == "custom" and not s["avatar_photo"]:
-        raise ValueError("Please choose a photo")
-    # 換回熊貓 / 照片時,刪掉上傳的頭像
-    # When switching back to the panda / photo avatar, delete the uploaded one
-    with _photo_swap(s["avatar_photo"], avatar_data, remove=s["avatar"] != "custom") as photo:
-        s["avatar_photo"] = photo
-        # ensure_ascii=False:中文直接存,不會變成 中 這種樣子
-        # ensure_ascii=False: Chinese is stored as-is instead of 中 escapes
-        _kv_set("settings", json.dumps(s, ensure_ascii=False))
-    _changed("settings")
-    return s
+
+# 使用者可以自己加類別的設定 / the settings that hold the user's own categories
+CATEGORY_SETTINGS = ("expense_categories", "task_categories")
+
+
+def _category_args(key, name):
+    """檢查加 / 刪類別的參數,回傳去掉前後空白的名字
+    Check the arguments for adding / removing a category; returns the trimmed name."""
+    if key not in CATEGORY_SETTINGS or not isinstance(name, str):
+        raise ValueError("Invalid request")
+    return name.strip()
+
+
+def add_category(key, name):
+    """加一個自訂類別(key 見 CATEGORY_SETTINGS),回傳全部設定;檢查規則見 _categories
+    Add one custom category (key: see CATEGORY_SETTINGS); returns all settings.
+    The rules are in _categories."""
+    name = _category_args(key, name)
+    return _update_settings(lambda current: {key: current[key] + [name]})
+
+
+def remove_category(key, name):
+    """刪一個自訂類別,回傳全部設定;已經不在了也不算錯誤
+    Remove one custom category; returns all settings. It's fine if it's already gone."""
+    name = _category_args(key, name)
+    return _update_settings(lambda current: {key: [c for c in current[key] if c != name]})
 
 
 # ---------- 整包資料 / 重設 / All data / reset ----------
@@ -794,12 +871,16 @@ def get_all(day=None):
 def reset_all():
     """刪掉所有資料與照片(設定也會回到預設值)
     Delete all data and photos (settings go back to their defaults too)."""
-    avatar_photo = get_settings()["avatar_photo"]
-    with connect() as conn:
+    with _write_transaction() as conn:
+        avatar_photo = _with_defaults(_saved_settings(conn))["avatar_photo"]
         photos = [r["photo_path"] for r in conn.execute(
             "SELECT photo_path FROM journals WHERE photo_path != ''")]
         for table in ("expenses", "tasks", "journals", "kv"):
             conn.execute(f"DELETE FROM {table}")
+        # 重設後的資料庫不是舊版的:留著記號,下次啟動才不會把使用者自己選的 20:00 改掉
+        # A reset database isn't an old one: keep the flag, or the next start would change a
+        # 20:00 the user picked themselves (see _move_reminder_to_noon)
+        _kv_set("notify_noon_migrated", "1", conn)
     # 資料庫清完後才刪檔案 / delete the files only after the database is cleared
     for name in photos + [avatar_photo]:
         _delete_photo(name)

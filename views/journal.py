@@ -3,8 +3,9 @@ Journal tab: week strip, journal cards, the journal form, photos and search."""
 
 import db
 
-from .ui import (IMG, PRESET_TAGS, Form, add_days, esc, fmt_date, fmt_short, form, month_name, next_step, nl,
-    parse, pressed, primary, screen, state_screen, title_row)
+from . import panda
+from .ui import (IMG, PRESET_TAGS, SEARCH_ROWS, Form, add_days, esc, fmt_date, fmt_short, form, month_name,
+    more_button, next_step, nl, parse, pressed, primary, screen, state_screen, title_row)
 
 
 # ================================================================= JOURNAL
@@ -140,7 +141,8 @@ class JournalForm(Form):
 
     def after_save(self, c, item_id, saved):
         """回到 Journal 分頁的那一天 / Back to that day on the Journal tab."""
-        return next_step(self.tab, "journal_saved_toast", ui={"jr": {"day": saved["date"]}})
+        return next_step(self.tab, "journal_saved_toast", ui={"jr": {"day": saved["date"]}},
+                         cheer=panda.cheer(c, "journal"))
 
 
 @screen("photos", tab="journal")
@@ -181,7 +183,8 @@ def journal_detail(c, p):
 def search_results(c, p=None):
     """搜尋結果(打字時只更新這一塊);比對標題、內容、標籤與心情
     Search results (only this part refreshes while typing); matches title, text, tags and mood.
-    Everything is lower-cased so the search ignores upper/lower case."""
+    Everything is lower-cased so the search ignores upper/lower case.
+    最多先畫 search_limit 篇,其他按「顯示更多」/ Draws at most search_limit entries; "Show more" gives the rest."""
     query = c.search.strip().lower()
     if not query:
         return ""
@@ -190,7 +193,9 @@ def search_results(c, p=None):
             if query in " ".join([j["title"], j["body"], " ".join(j["tags"]), moods.get(j["mood"], "")]).lower()]
     if not hits:
         return f'<p class="empty-msg">{esc(c.t("no_results"))}</p>'
-    return "".join(journal_card(c, j) for j in hits)
+    left = len(hits) - c.search_limit
+    more = more_button("searchMore", c.search_limit, SEARCH_ROWS, c.t("more_journals", left)) if left > 0 else ""
+    return "".join(journal_card(c, j) for j in hits[:c.search_limit]) + more
 
 
 @screen("search", tab="journal")

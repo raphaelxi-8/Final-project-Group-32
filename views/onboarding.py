@@ -3,7 +3,7 @@ First launch, welcome, tutorial, the error screen and confirm pop-ups."""
 
 from i18n import translate_error
 
-from .ui import CHECK_MARK, IMG, avatar_choices, draft_avatar, esc, nl, primary, screen
+from .ui import CHECK_MARK, IMG, avatar_choices, draft_avatar, esc, nl, panda_img, primary, screen
 
 
 # ================================================================= FIRST LAUNCH / WELCOME / ERROR
@@ -56,7 +56,7 @@ def tutorial_done(c, p):
     items = "".join(f'<li>{CHECK_MARK}<span>{esc(x)}</span></li>' for x in t("tut_done_items"))
     return f"""<div class="screen tut-done">
       <div class="confetti">🎉 ✨ 🌷 ✨ 🎉</div>
-      <img class="panda" src="{IMG}panda-leaves.png" alt="">
+      {panda_img("panda-leaves.png")}
       <h1>{esc(t("tut_done_title"))}</h1><p class="note">{esc(t("tut_done_sub"))}</p>
       <ul>{items}</ul>
       {primary(t("start_my_day"), "finishTutorialDone", extra_class="center")}
@@ -80,34 +80,65 @@ MODALS = {
 def modal(c, p):
     """確認視窗(設計稿:刪除這個任務? / 離開編輯畫面?)
     Confirm pop-up (in the design: "Delete this task?" / "Leave this screen?").
-    The buttons use data-m="ok" / "cancel"; app.js waits for one of them to be tapped."""
+    The buttons use data-m="ok" / "cancel"; app.js waits for one of them to be tapped.
+    editing = 從編輯表單打開的(取消鍵寫「取消，繼續編輯」);從列表刪除時只寫「取消」
+    editing = opened from an edit form (cancel says "Cancel, keep editing"); from a list it's just "Cancel"."""
     if p.get("kind") not in MODALS:
         raise ValueError("Unknown dialog")
     t = c.t
     title, text, ok = MODALS[p["kind"]]
+    cancel = "cancel_keep_editing" if p["kind"] == "leave" or p.get("editing") is True else "cancel"
     return (f'<div class="modal-wrap"><div class="modal" role="dialog" aria-modal="true">'
             f'<h2>{esc(t(title))}</h2><p>{nl(t(text))}</p>'
             f'<button class="btn danger" data-m="ok">{esc(t(ok))}</button>'
-            f'<button class="btn soft" data-m="cancel">{esc(t("cancel_keep_editing"))}</button></div></div>')
+            f'<button class="btn soft" data-m="cancel">{esc(t(cancel))}</button></div></div>')
 
 
-# 教學有幾步;每一步要點哪裡寫在 app.js 的 TUT / number of tutorial steps; what to tap in each is in TUT in app.js
-TUTORIAL_STEPS = 8
+# 新手教學的 8 步:每一步在哪個畫面(screen)、要點哪裡(target,#view 裡的 CSS 選擇器)、怎樣算做完(done)。
+#   "tap"  = 點目標(有按鈕就真的執行)就到下一步
+#   "open" = 目標會打開另一個畫面(表單 / 統計);打開後同一步進入「裡面」階段,改成點左上角的 ‹ 回來
+#            (教學什麼都不存),回來就到下一步
+# shell() 把這張表放在 #tutorial 的 data-steps 上,app.js 照著跑。
+# The 8 tutorial steps: which screen, what to tap (target = a CSS selector inside #view) and when
+# the step counts as done.
+#   "tap"  = tapping the target (running its button for real) moves on
+#   "open" = the target opens another screen (a form / Statistics); then the same step's "inside"
+#            phase asks you to tap ‹ to come back (the tutorial saves nothing), which moves on
+# shell() puts this list on #tutorial's data-steps and app.js follows it.
+TUTORIAL = [
+    {"screen": "home", "target": ".mood-row", "done": "tap"},
+    {"screen": "tasks", "target": "[data-act=newTask]", "done": "open"},
+    {"screen": "tasks", "target": ".progress-card", "done": "tap"},
+    {"screen": "expense", "target": "[data-act=newExpense]", "done": "open"},
+    {"screen": "expense", "target": ".periods", "done": "tap"},
+    {"screen": "expense", "target": ".total-card", "done": "open"},
+    {"screen": "journal", "target": "[data-act=newJournal]", "done": "open"},
+    {"screen": "settings", "target": ".theme-row .switch", "done": "tap"},
+]
+TUTORIAL_STEPS = len(TUTORIAL)
+# 「裡面」階段要點的目標:畫面左上角的 ‹ / the inside phase's target: the screen's ‹ (top left)
+TUTORIAL_BACK = "[data-act=back]"
 
 
 @screen("tutorial")
 def tutorial_card(c, p):
-    """新手教學卡片(設計稿:Tutorial 01–05)
-    A tutorial card (in the design: Tutorial 01–05): step number, text, progress bar, buttons."""
+    """新手教學卡片(設計稿:Tutorial 01–05);phase = "tap"(點目標)或 "inside"(打開的畫面裡,點 ‹ 回來)
+    A tutorial card (in the design: Tutorial 01–05): step number, text, progress bar, buttons.
+    phase = "tap" (tap the target) or "inside" (in the screen it opened: tap ‹ to come back)."""
     step = p.get("step")
-    if not isinstance(step, int) or not 0 <= step < TUTORIAL_STEPS:
+    if not isinstance(step, int) or isinstance(step, bool) or not 0 <= step < TUTORIAL_STEPS:
+        raise ValueError("Unknown tutorial step")
+    phase = p.get("phase", "tap")
+    if phase not in ("tap", "inside") or (phase == "inside" and TUTORIAL[step]["done"] != "open"):
         raise ValueError("Unknown tutorial step")
     t = c.t
-    title, text = t("tut")[step]
+    # 文字:(標題, 說明) 或 (標題, 說明, 打開後的說明) / texts: (title, text) or (title, text, inside text)
+    parts = t("tut")[step]
+    title, text = parts[0], parts[2] if phase == "inside" else parts[1]
     last = step == TUTORIAL_STEPS - 1
     # {step + 1:02d}:補 0 成兩位數,例如 01 / pads to two digits, e.g. 01
     return (f'<div class="h"><b>{step + 1:02d} / {TUTORIAL_STEPS:02d} &nbsp;{esc(title)}</b>'
-            f'<img src="{IMG}panda-small.png" alt=""></div><p>{nl(text)}</p>'
+            f'{panda_img()}</div><p>{nl(text)}</p>'
             f'<div class="bar"><i style="width:{(step + 1) / TUTORIAL_STEPS * 100:.0f}%"></i></div>'
             f'<div class="acts"><button data-tut="back">{esc(t("tut_back"))}</button>'
             f'<button data-tut="skip">{esc(t("tut_skip"))}</button>'

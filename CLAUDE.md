@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Trackly is a mobile-first to-do / expense / journal app (a school final project). Flask + SQLite backend, and **Python also renders every screen** — the browser only runs a thin JS helper. The look follows the team's Figma design ("Trackly 設計圖"). README.md is bilingual (繁中 + English); code comments are mostly Chinese.
+Trackly is a mobile-first to-do / expense / journal app (a school final project). Flask + SQLite backend, and **Python also renders every screen** — the browser only runs a thin JS helper. The look follows the team's Figma design ("Trackly 設計圖"). README.md is bilingual (繁中 + English). Comments and docstrings are bilingual too: a Chinese line, then the same thing in English (`# 中文` / `# English`, or `中文 / English` on one line). Keep that pattern in new code.
 
 **Hard constraint:** the repo must stay ≥50% Python on GitHub's language bar. Put UI/screen logic in the `views/` package, not in `static/app.js`. Keep JS limited to state, event wiring and fetch calls.
 
@@ -17,11 +17,16 @@ python app.py                            # serves on port 5050 (host 0.0.0.0, se
 python -m pytest                         # all tests
 python -m pytest tests/test_views.py::test_home_shows_today   # single test
 python -m pytest -k expense              # by keyword
+
+# Phone app (BeeWare Briefcase, config in pyproject.toml)
+briefcase dev                            # app window on the PC (same as python -m trackly)
+briefcase run android                    # build and start on the emulator / a plugged-in phone
+briefcase build android -u               # after Python changes (see Gotchas below)
 ```
 
-No linter or build step. CSS changes need only a browser refresh; Python changes need a server restart (debug is off).
+No linter. CSS changes need only a browser refresh; Python changes need a server restart (debug is off).
 
-`.claude/launch.json` defines a `trackly-test` preview config on port 5051 that points `TRACKLY_DB` / `TRACKLY_PHOTOS` at a scratch location, so previews don't touch the real `trackly.db`.
+`.claude/launch.json` defines a `trackly-test` preview config on port 5051 that points `TRACKLY_DB` / `TRACKLY_PHOTOS` at `.claude/preview-data/` (git-ignored), so previews don't touch the real `trackly.db`.
 
 ## Architecture
 
@@ -34,23 +39,38 @@ Request flow for a screen:
 
 `views/` has one module per tab (`home`, `checklist`, `expense`, `journal`, `settings`, plus `onboarding` for welcome/name/tutorial/error/modal and `pickers` for the shared category picker and calendar). Shared helpers, `Ctx` and the `@screen` registry live in `views/ui.py`; `views/__init__.py` holds `render`, `shell`, `initial_draft` and imports every tab module so their screens register.
 
-So adding a screen means: a function `(c, p) -> html` in the tab's module decorated with `@screen("name", tab="expense", form=True)` (`tab` = highlighted bottom tab, `form` = has unsaved-changes guard), any new strings in `i18n.py`, and any new `data-act` handlers in `ACTIONS`. A screen validates its own params (raise `ValueError`). `tests/test_views.py::test_every_screen_renders` picks up every registered screen automatically in both languages — only add an entry to its `PARAMS` dict if the screen needs params.
+So adding a screen means: a function `(c, p) -> html` in the tab's module decorated with `@screen("name", tab="expense", form=True)` (`tab` = highlighted bottom tab, or a function `params -> tab` like the `pick` screen's; `form` = has unsaved-changes guard), any new strings in `i18n.py`, and any new `data-act` handlers in `ACTIONS`. A screen validates its own params (raise `ValueError`). `tests/test_views.py::test_every_screen_renders` picks up every registered screen automatically in both languages — only add an entry to its `PARAMS` dict if the screen needs params.
 
-Category rules (task / expense / income lists, "unknown counts as Others", custom expense categories) live in `categories.py`; `Ctx.cats` is the user's `ExpenseCategories`. Views keep only icons and colours.
+Category rules (task / expense / income lists, "unknown counts as Others", the user's custom task and expense categories) live in `categories.py`: `task_options()` / `task_key()` for tasks, `ExpenseCategories` for expenses (`Ctx.cats`). Custom lists are the settings `task_categories` and `expense_categories`; a custom name may not reuse a builtin one. Views keep only icons and colours.
 
 Other pieces:
-- `views.shell()` returns the outer page (`GET /`): tab bar, modal/tutorial/toast containers. Modals (`MODALS`) and tutorial cards (`TUTORIAL_STEPS = 8`; step targets defined in `TUT` in `app.js`; the tutorial is a show-only tour: `html.touring` makes the app untappable and `#tut-spot` dims everything but the target, only the card's Back/Skip/Next work) are ordinary registered screens `"modal"` / `"tutorial"`, rendered via the same `/ui/render` endpoint.
+- `views.shell()` returns the outer page (`GET /`): tab bar, modal/tutorial/toast containers. Modals (`MODALS`) and tutorial cards (`TUTORIAL_STEPS = 8`; the step list is `TUTORIAL` in `views/onboarding.py`, sent to JS via `#tutorial[data-steps]` in `shell()`, tests in `tests/test_tutorial.py`; the tutorial is tappable: during `html.touring` only the current target and the card's Back/Skip/Next receive taps, everything else (tabs, swipes, back key) is blocked; tapping the target does its real action and advances; steps that open a form or Statistics then point at `‹` to return; the tour never saves records, only the mood and theme taps change settings) are ordinary registered screens `"modal"` / `"tutorial"`, rendered via the same `/ui/render` endpoint.
 - `/ui/draft` → `views.initial_draft()` seeds add/edit forms.
 - **Form modules** (`GLOSSARY.md`): a record type's draft, payload, save, delete and post-save step live in one `Form` subclass in its tab module, registered with `@form` (base class + `FORMS` in `views/ui.py`). `/ui/submit` and `/ui/delete` reply `{root, ui, toast}`; `app.js`'s `submit()` / `remove()` / `follow()` just apply it. `ExpenseForm` (views/expense.py), `TaskForm` (views/checklist.py) and `JournalForm` (views/journal.py) cover all records; only the profile form (name/avatar, not a record) still saves via `/api/settings` from `app.js`. A journal's newly picked photo is the one thing JS adds: `submit("journal", {photo_data})`; `JournalForm.payload` decides new photo / remove / keep. `/ui/delete` `where` is `"page"` (edit form or journal detail → back to the tab) or `"row"` (stay). `clearForm()` releases the photo preview's object URL. Tests: `tests/test_forms.py`.
+- **Panda:** `views/panda.py` holds the interactive panda: `pet_config(c)` (mood → tap `steps`, `react` animation, `mid`/`max` bubble lines from `i18n` `panda_mid`/`panda_max`) is sent as `"panda"` by `/ui/render`; `cheer(c, kind, big)` picks the line every `next_step` reply carries as `"cheer"` (None on delete). `POST /ui/toggle` → `views.toggle_task` ticks a task and cheers (big + `panda-leaves.png` when it finishes the day). The `#panda-fx` overlay in `shell()` is where JS draws hearts and the bubble.
+- **Category names:** show them with `c.cat(name)`, never `t(name)`: only builtin names are i18n keys, and a user's category called `hello` would hit a lambda. Tests: `tests/test_screen_fixes.py`.
+- **Safety:** every POST / PUT route calls `body()` (JSON content type only), which blocks cross-site "simple" requests; `/api/reset` also needs `{"confirm": true}`. `tests/test_safety.py` walks `app.url_map`, so new routes are checked too.
+- **Settings writes** go through `db._update_settings` (read + write in one transaction). Custom categories are added / removed one at a time with `POST /ui/category`, not by sending the whole list back.
+- **app.js rules:** screen requests are numbered (`drawNo`), old replies are dropped; saving actions are wrapped in `once(key, fn)` (no double saves, button shows `aria-busy`); taps run through `tryTo`, so failures show a toast; automatic redraws go through `refresh()` / `wake()`, which skip while a form, pop-up or typed text is open; `rollDay()` moves "today" past midnight.
+- **Long lists:** Expense draws 100 rows and journal search 50 (`row_limit`, `more_button` in `views/ui.py`; `ui.ex.limit`, `ui.searchLimit`); totals always cover everything.
 - `/api/*` routes in `app.py` are thin wrappers over `db.py`; full reference in `API.md`.
 - **Errors:** `db.py` validates everything and raises `ValueError` with an English message → `app.py` returns `400 {"error": ...}`; `db.NotFoundError` → 404. Chinese versions of these messages live in `i18n.ERRORS_ZH` / `FIELDS_ZH` and are applied by `translate_error()` — add a translation when adding a new validation message.
 - **i18n:** `i18n.ZH` is the source; `EN = dict(ZH)` then overrides. Values may be strings, lists, dicts, or lambdas taking args. Bottom-tab labels stay English in both languages (per design).
 - **Data:** `db.py` uses SQLite tables `expenses`, `tasks`, `journals`, and a `kv` table for daily moods and all settings. Settings are described by `db.SETTINGS` (`key: (default, validator)`); add a new setting there. Replacing a photo (journal or avatar) goes through the `db._photo_swap` context manager, which removes the new file if the write fails and the old one if it succeeds. `init_db()` creates tables and migrates old databases with `_add_column` — schema changes must go through that so existing `trackly.db` files keep working. Photos are stored as files in `photos/` (from data-URL uploads, size/type-checked). Paths come from env vars `TRACKLY_DB` / `TRACKLY_PHOTOS`, defaulting to the repo dir; both are git-ignored.
-- Expense categories = builtin `Food, Transport, Shopping` + user custom categories (max 8, from settings) + `Others`; see `categories.ExpenseCategories`.
+- Category order: builtins, then the user's custom ones, then `Others` (tasks: `Study, Life, Health`; expenses: `Food, Transport, Shopping`, custom max 8).
 
 ## Phone app (Android): reminders and the widget
 
-`trackly/` is the BeeWare Briefcase shell (Toga WebView around the same Flask app). Android-only extras:
+`trackly/` is the BeeWare Briefcase shell (Toga WebView around the same Flask app):
+- `trackly/phone.py`: the Toga app; starts the server and shows it in a full-screen WebView.
+- `trackly/server.py`: runs the normal Flask `app` on a background thread at `127.0.0.1` with a
+  system-picked port (other devices can't reach it). `use_data_dir()` points `db` at the app's
+  private data folder.
+- `trackly/android.py`: what Toga's WebView lacks on Android: the photo picker for
+  `<input type="file">`, the back key (presses the screen's `‹`, or backgrounds the app on a tab's
+  root), and full screen.
+
+Android-only extras:
 - `trackly/reminders.py`: plain-Python rules, tested on the PC (`tests/test_reminders.py`).
   - Task pings: tasks with `remind` + a start time, 30 min before, or at the start if saved later.
   - The midday nudge at `notify_time` (default 12:00), only if today has unfinished tasks.
@@ -87,4 +107,4 @@ Emulator testing:
 ## Workflow notes
 
 - Active development branch is `ui-integration`; `main` is the PR base.
-- For phone demos the server binds `0.0.0.0` and phones connect over the same Wi-Fi/hotspot via `http://<PC IPv4>:5050` (plain http). README's phone instructions still mention changing `127.0.0.1` → `0.0.0.0`, but `app.py` already uses `0.0.0.0`.
+- For phone demos the server binds `0.0.0.0` and phones connect over the same Wi-Fi/hotspot via `http://<PC IPv4>:5050` (plain http).

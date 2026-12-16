@@ -3,8 +3,13 @@ Home tab."""
 
 import db
 
-from .ui import (IMG, cat_parts, check_box, dollars, donut, esc, fit, fmt_date, period_label, pressed, screen,
-    short)
+from .ui import (IMG, NARROW, cat_parts, check_box, dollars, donut, esc, fluid, fmt_date, money_fit, period_label,
+    pressed, screen)
+
+# Expense 小卡在最窄畫面(NARROW)時的寬度(px):(畫面 - 左右邊距 36 - 兩張卡中間 13) / 2 - 卡片邊框與內距 20
+# The Expense mini card's inner width on the narrowest screen (px):
+# (screen - side padding 36 - 13 gap between the cards) / 2 - card border and padding 20
+CARD_IN = (NARROW - 36 - 13) // 2 - 20
 
 
 # ================================================================= HOME
@@ -46,20 +51,39 @@ def home(c, p):
     else:
         task_rows = f'<p class="note" style="margin:8px 0">{esc(t("no_tasks_today"))}</p>'
 
-    # Expense 小卡:目前期間的總花費 + 前四個類別 / Expense mini card: period total + first 4 categories
+    # Expense 小卡:目前期間的總花費 + 有花錢的類別(最多四個)
+    # Expense mini card: period total + the categories with spending (at most 4)
     period = c.home_period
     s = data["summary"][period]
-    parts = cat_parts(c, s["categories"])[:4]
-    legend = "".join(
-        f'<div class="r">{c.exp_icon_html(x["key"], 18)}'
-        f'<i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
-        f'<span class="n">{esc(c.cat(x["key"]))}</span><b>$</b>'
-        f'<b style="min-width:34px;text-align:right">{short(x["value"], t.lang)}</b></div>' for x in parts)
+    # 只留這段時間有花錢的類別($0 的內建類別不列出)
+    # Keep only categories with spending in this period (a $0 built-in one is left out)
+    parts = [x for x in cat_parts(c, s["categories"]) if x["value"] > 0]
+    # 圖例:類別名稱太長就用 …,金額先縮小字體、真的放不下才用簡短寫法
+    # Legend: a long category name gets "…"; the amount shrinks first and is shortened only if it can't fit
+    legend = ""
+    for x in parts[:4]:
+        # 金額的位置:卡片寬 - 圖示 18 - 圓點 5 - 三個間隔 18 - 留給名稱至少 30
+        # Room for the amount: card width - icon 18 - dot 5 - three gaps 18 - at least 30 for the name
+        amt = money_fit(x["value"], t.lang, base=12, box=CARD_IN - 18 - 5 - 18 - 30, low=9)
+        legend += (f'<div class="r">{c.exp_icon_html(x["key"], 18)}'
+                   f'<i class="legend-dot" style="background:{x["color"]};width:5px;height:5px"></i>'
+                   f'<span class="n">{esc(c.cat(x["key"]))}</span>'
+                   f'<b style="font-size:{amt.px}px">{amt.text}</b></div>')
+    # 這段時間完全沒花錢:改成一句簡短的提示 / nothing spent in this period: one short friendly line instead
+    if not parts:
+        legend = f'<p class="mini-empty">{esc(t("no_spending_yet"))}</p>'
     badge = period_label(t, period)
     total_label = t("todays_total") if period == "day" else t("period_total", t(period))
-    mini_total = "$" + short(s["expense"], t.lang)
-    center_num = short(s["expense"], t.lang)
-    center = (f'<b style="font:700 {fit(center_num, 11, 34)}px var(--font)">{center_num}</b>'
+    # 總金額:放在甜甜圈(59)左邊,間隔 4;字體跟著卡片寬度變(fluid)。
+    # 最窄的畫面縮到 10px 還放得下就顯示完整數字,放不下才用簡短寫法
+    # The total: left of the donut (59) with a 4px gap; its font follows the card's width (fluid).
+    # The full number is shown whenever it fits at 10px on the narrowest screen, otherwise the short form
+    total = money_fit(s["expense"], t.lang, base=27, box=CARD_IN - 59 - 4, low=10)
+    # 甜甜圈中間的洞大約 34px 寬;旁邊已經有完整金額,所以這裡不用很小的字,放不下就用簡短寫法
+    # The hole in the donut is about 34px wide; the full amount is already right next to it,
+    # so no tiny text here: if it doesn't fit at 10px it uses the short form
+    mid = money_fit(s["expense"], t.lang, base=11, box=34, low=10, prefix="")
+    center = (f'<b style="font:700 {mid.px}px var(--font)">{mid.text}</b>'
               f'<small style="font-size:8px;color:var(--muted)">{esc(t("total"))}</small>')
 
     return f"""<div class="screen tight">
@@ -79,7 +103,7 @@ def home(c, p):
           <div class="mini-head"><img class="ico" src="{IMG}icon-expense.svg" alt=""><span class="hand">Expense</span>
             <button class="badge" data-act="homePeriod">{esc(badge)}⌄</button></div>
           <div class="note" style="font:400 11px var(--font);margin-top:4px">{esc(total_label)}</div>
-          <div class="mini-total"><b class="num" title="{dollars(s["expense"])}" style="font:700 {fit(mini_total, 27, 78)}px var(--font)">{mini_total}</b>{donut(59, 10, parts, center)}</div>
+          <div class="mini-total"><span class="fitbox"><b class="num" title="{dollars(s["expense"])}" style="font-weight:700;font-size:{fluid(total.text, 27)}">{total.text}</b></span>{donut(59, 10, parts, center)}</div>
           <div class="mini-legend">{legend}</div>
         </div>
       </div></div>"""

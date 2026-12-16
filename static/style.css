@@ -183,6 +183,18 @@ input.box {
   display: flex; align-items: center; gap: 10px; font: 400 15px var(--font-tc); width: 100%; text-align: left;
 }
 .option.white { background: var(--card); }
+/* 選類別清單最後的「＋ 新增自己的類別」:虛線框,像清單的最後一項
+   "+ Add your own category" at the end of the category list: a dashed box, like the list's last item */
+.add-option { border: 1.5px dashed var(--accent-soft); border-radius: 16px; padding: 10px 10px 10px 14px; }
+.add-label { display: flex; align-items: center; gap: 8px; font: 500 14px/1.3 var(--font-tc); color: var(--ink); margin-bottom: 8px; }
+.add-label .plus { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-ink); font-size: 14px; }
+.add-row { display: flex; gap: 8px; }
+.add-row input { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 12px; background: var(--soft);
+  padding: 0 12px; font: 400 15px var(--font-tc); outline: none; }
+.add-row input:focus { outline: 2px solid var(--accent); }
+.add-row button { flex: none; height: 44px; padding: 0 16px; border-radius: 12px; background: var(--accent);
+  color: var(--accent-ink); font: 600 15px var(--font-tc); }
 .option[aria-pressed="true"] { outline: 2px solid var(--accent); }
 
 /* category chips (checklist & expense filters) */
@@ -237,6 +249,9 @@ input.box {
 .state img.panda { width: 108px; height: 64px; object-fit: cover; margin: 0 auto 36px; border-radius: 6px; }
 .state h2 { font: 700 26px/1.3 var(--font-tc); margin: 0 0 22px; }
 .state p { color: var(--muted); font: 400 14px/1.6 var(--font-tc); margin: 0 0 96px; }
+/* 連不上的畫面:緊一點,教學卡片才不會蓋住 ↻ / the "can't reach" screen: tighter, so the tutorial card doesn't cover ↻ */
+.state.offline { padding-top: 48px; }
+.state.offline p { margin-bottom: 28px; }
 
 /* modal (delete / discard) */
 .modal-wrap {
@@ -306,6 +321,8 @@ input.box {
 .mini-legend .r img { width: 18px; height: 18px; border-radius: 50%; }
 .mini-legend .r .n { flex: 1; }
 .mini-legend .r b { font: 700 12px var(--font); }
+/* 這段時間沒有花費時的一句提示 / the one-line note when nothing was spent in the period */
+.mini-empty { margin: 8px 0 0; font: 400 11px/1.4 var(--font-tc); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 
 /* ---------- CHECK LIST ---------- */
 .cl-card { padding: 12px 0 0; border-radius: 28px; background: var(--card); border: 1px solid var(--soft); }
@@ -339,14 +356,12 @@ input.box {
 /* ---------- EXPENSE ---------- */
 .exp-wrap { background: var(--card); border: 1px solid var(--soft); border-radius: 28px; padding: 10px 12px 16px; }
 .total-card { margin-top: 12px; border: 1px solid var(--soft); border-radius: 22px; padding: 16px 14px; display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; background: var(--card); }
-.total-card { padding: 16px 10px 16px 14px; gap: 6px; }
+.total-card { padding: 16px; gap: 14px; justify-content: space-between; }
 .total-card .hand { font-size: 22px; white-space: nowrap; }
 .total-card .amt { font: 700 42px/1.1 var(--font); white-space: nowrap; }
 .trend { display: inline-flex; align-items: center; gap: 8px; background: var(--bg); border-radius: 14px; padding: 6px 12px; margin-top: 10px; white-space: nowrap; }
 .trend b { font: 700 16px var(--font); display: block; }
 .trend small { font: 400 9px var(--font); color: var(--muted); display: block; }
-.legend-sm .r { display: flex; align-items: center; gap: 6px; font: 400 9px var(--font); color: var(--muted); height: 25px; }
-.legend-sm .r b { color: var(--ink); font: 700 9px var(--font); margin-left: auto; }
 .exp-list-head { display: flex; align-items: center; gap: 14px; padding: 8px 2px; }
 .exp-list-head .hand { font-size: 22px; }
 .exp-row .t { font: 700 15px var(--font); }
@@ -463,14 +478,23 @@ input.box {
 #loading .track i { display: block; height: 100%; width: 25%; background: var(--accent); animation: load 1.2s ease-in-out infinite; }
 @keyframes load { 0% { margin-left: -25%; } 100% { margin-left: 100%; } }
 
+/* 聚光燈:目標上的一個框,它的大陰影讓畫面其他地方變暗 */
 /* spotlight: a box over the target; its huge shadow dims the rest of the screen */
 #tut-spot {
   position: fixed; z-index: 32; pointer-events: none; border-radius: 22px;
   transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease;
 }
 #tut-spot { box-shadow: 0 0 0 200vmax rgba(18, 12, 38, .62); }
-/* tour mode: the app can't be tapped, only the tutorial card */
+/* 教學中:App 不能點,只有發光的目標(.tut-ring)和教學卡片可以 */
+/* tour mode: the app can't be tapped, only the glowing target (.tut-ring) and the tutorial card */
 .touring #scroller, .touring #tabs { pointer-events: none; }
+.touring .tut-ring, .touring .tut-ring * { pointer-events: auto; }
+/* 離線畫面的 ↻ 教學中也能點,才救得回來 / the offline screen's ↻ stays tappable during the tour so it can recover */
+.touring [data-act=retry] { pointer-events: auto; }
+/* 導覽時熊貓不能摸(目標裡的也一樣,點牠就等於點目標);html 讓這條贏過上一條 */
+/* during the tour no panda can be petted (one inside the target passes the tap to the target);
+   "html" makes this rule beat the one above */
+html.touring .panda { pointer-events: none; cursor: default; }
 #tut-spot::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit;
   border: 2px solid var(--accent);
@@ -482,7 +506,9 @@ input.box {
   position: fixed; z-index: 35; left: 50%; transform: translateX(-50%);
   bottom: calc(var(--nav-h) + 14px + env(safe-area-inset-bottom));
   transition: top .25s ease, bottom .25s ease;
-  width: calc(100% - 32px); max-width: 276px; margin-left: 50px;
+  /* 寬的畫面往右偏 50px(設計稿);窄的手機少偏一點,右邊至少留 12px
+     Shifted 50px right on wide screens (design); less on narrow phones so 12px stays on the right */
+  width: calc(100% - 32px); max-width: 276px; margin-left: clamp(0px, calc(50% - 150px), 50px);
   background: var(--card); border: 2px solid var(--accent); border-radius: 22px; padding: 14px 10px 10px 12px;
 }
 #tutorial .h { display: flex; justify-content: space-between; align-items: flex-start; }
@@ -517,6 +543,10 @@ input.box {
 }
 
 /* ---- font size setting ---- */
+/* --zoom = 同一個倍數,給要對齊 #view 外面東西的規則用(見 .add-sticky)
+   --zoom = the same factor, for rules that must line up with something outside #view (see .add-sticky) */
+:root[data-font="small"] { --zoom: .92; }
+:root[data-font="large"] { --zoom: 1.12; }
 :root[data-font="small"] #view { zoom: .92; }
 :root[data-font="large"] #view { zoom: 1.12; }
 
@@ -553,6 +583,31 @@ input.box {
 .task-row.done .cat-ico, .task-row.done .pill { opacity: .55; }
 .cat-ico.letter { display: grid; place-items: center; font: 700 13px var(--font); color: #39305f; }
 
+/* 任務列的類別標籤:名字太長用 …,任務名稱至少留大約 90px。
+   cqi = 這一列寬度的 1%;224px = 勾選框、圖示、垃圾桶和間隔(134)+ 任務名稱(90)
+   A task row's category label: a long name gets "…", so the title keeps about 90px.
+   cqi = 1% of the row's width; 224px = tick box, icon, bin and gaps (134) + the title (90) */
+.task-row { container-type: inline-size; }
+.task-row .pill { flex: none; max-width: max(66px, calc(100cqi - 224px)); overflow: hidden; text-overflow: ellipsis; }
+/* 窄的手機(375px 以下):任務名稱可以用兩行 / narrow phones (375px and below): the title may use two lines */
+@container (max-width: 290px) {
+  .task-row .row-text .t {
+    white-space: normal; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  }
+}
+/* 360px:間隔和標籤內距小一點 / 360px: smaller gaps and label padding */
+@container (max-width: 280px) {
+  .task-row .row-main { gap: 8px; }
+  .task-row .pill { padding: 3px 8px; max-width: 52px; }
+}
+/* 360px + 大字體:一行放不下,標籤移到任務名稱下面 / 360px + large font: no room on one line, so the label goes under the title */
+@container (max-width: 265px) {
+  .task-row .row-main { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 3px 10px; align-content: center; padding: 6px 0; }
+  .task-row .cat-ico { grid-row: 1 / span 2; }
+  .task-row .pill { grid-column: 2; justify-self: start; max-width: 100%; }
+}
+
 /* ---- check list extras ---- */
 .chip5 { position: relative; }
 .chip5 .count {
@@ -566,6 +621,13 @@ input.box {
 
 /* ---- expense extras ---- */
 .chips-scroll { display: flex; gap: 6px; overflow-x: auto; margin: 12px -2px; padding: 2px; scrollbar-width: none; }
+/* 類別列:左邊可以左右捲,「＋ 新增」固定在最右邊 / the category row: chips scroll sideways, "+ Add" stays at the right end */
+.chips-row { display: flex; gap: 6px; align-items: center; margin: 12px -2px; }
+.chips-row .chips-scroll { flex: 1; min-width: 0; margin: 0; padding-right: 22px;
+  /* 右邊淡出,看得出來還可以往右捲 / fades out on the right, so you can tell it scrolls */
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
+.chips-row > .chip5.add { flex: 0 0 56px; margin-right: 2px; }
 .chips-scroll::-webkit-scrollbar { display: none; }
 .chips-scroll .chip5 { flex: 0 0 64px; }
 .chip5 .lbl { max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -639,23 +701,57 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 .upload-tile .upload-hint { text-align: center; color: var(--muted); font: 500 12px/1.5 var(--font-tc); padding: 6px; }
 .upload-tile input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
-/* ---- long numbers never push other things out of place ---- */
-.num, .total-card .amt, .mini-total b, .stats-card .big { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.total-card > div:first-child { overflow: hidden; }
+/* ---- 金額永遠完整顯示:先縮小字體(views/ui.py 的 money_fit / fluid),不切掉、不用 …
+        Amounts are never cut off: the font shrinks first (money_fit / fluid in views/ui.py), no clipping, no "…" ---- */
+/* .fitbox = 字體跟著它的寬度變(fluid 的 cqi 就是它寬度的 1%)/ the box whose width fluid() follows (cqi = 1% of it) */
+.fitbox { container-type: inline-size; min-width: 0; }
+.num, .total-card .amt, .mini-total b, .stats-card .big { white-space: nowrap; }
 .mini-total { gap: 4px; }
-.mini-total > b { min-width: 0; flex: 1; }
-.mini-legend .r b { white-space: nowrap; }
-.legend-sm .r { white-space: nowrap; }
-.legend-sm .r b { overflow: hidden; text-overflow: ellipsis; }
-.exp-row .row-text { min-width: 56px; }
-.exp-row .tm, .exp-row .amt { flex: none; white-space: nowrap; }
-.exp-row .amt { min-width: 0; }
-.budget-card b, .budget-card small { overflow-wrap: anywhere; }
+.mini-total > .fitbox { flex: 1; }
+.mini-legend .r b { white-space: nowrap; flex: none; }
+/* 類別名稱(不是數字)太長才用 … / only category names (not numbers) get "…" when too long */
+.mini-legend .r .n, .stats-list .r .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-grid > * { min-width: 0; }
+/* 窄卡片的標題字跟著卡片寬度縮小 / the small cards' titles shrink with the card */
+/* 標題字大小 = (卡片寬 - 圖示與徽章約 74px) ÷ 3.6(「Check List」約 3.6 個字寬),最大 20px;
+   卡片很窄時先藏起標題前的小圖示,讓標題不用縮太小
+   Title size = (card width - about 74px for the icon and badge) ÷ 3.6 ("Check List" is about 3.6
+   font-sizes wide), at most 20px; on a very narrow card the small icon hides first so the title can stay bigger */
+.mini-card { container-type: inline-size; }
+.mini-head .hand { font-size: min(20px, calc((100cqi - 74px) / 3.6)); }
+@container (max-width: 140px) {
+  .mini-head > img.ico { display: none; }
+  .mini-head .hand { font-size: min(20px, calc((100cqi - 48px) / 3.6)); }
+}
+.mini-legend .r { gap: 4px; }
+/* 今日心情:窄的時候心情按鈕變小一點,文字可以換行 / today's mood: on narrow screens the mood buttons shrink and the label may wrap */
+.home-card { container-type: inline-size; }
+.mood-row .mood-btn { width: clamp(36px, 12.5cqi, 44px); }
+.mood-row .label { white-space: normal; line-height: 1.15; }
+.mood-row .label img { flex: none; }
+/* Check List 的日期列:窄的時候內距變小,日期不會被擠出去 / Check List date bar: less padding when narrow so the date fits */
+.date-nav .mid { min-width: 0; padding: 0 6px; }
+
+/* 總支出卡片:左邊總金額 + 趨勢,右邊甜甜圈(類別明細在 Statistics 頁)
+   Total card: total + trend on the left, the donut on the right (the category list is on Statistics) */
+.total-left { flex: 1 1 0; }
 .trend { max-width: 100%; white-space: normal; padding: 6px 10px; }
 .trend small { white-space: normal; line-height: 1.2; }
-.legend-sm .r { gap: 4px; }
-.legend-sm .r b { flex: none; max-width: 46px; }
+
+/* 列表:時間放在金額下面,金額才有地方完整顯示 / list rows: the time sits under the amount so the amount has room */
+.exp-row .row-text { min-width: 48px; }
+/* 金額字體跟著這一列的寬度變(views/expense.py 的 fluid(..., share=0.36))/ the amount's font follows the row's width */
+.exp-row .row-main { container-type: inline-size; }
+.exp-row .amt-col { flex: none; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
+.exp-row .tm, .exp-row .amt { white-space: nowrap; }
+.exp-row .amt { min-width: 0; }
+
+/* 預算卡片:只在一個字真的放不下時才斷行(數字不會被拆開)/ budget card: break only a word that can't fit at all */
+.budget-card b, .budget-card small { overflow-wrap: break-word; }
+
+/* Statistics:卡片寬度給 fluid 用;窄的時候金額右邊的空白變小 / card width for fluid; less space right of the amounts when narrow */
+.stats-card { container-type: inline-size; }
+.stats-list .r b { flex: none; margin-right: clamp(0px, calc(100% - 230px), 80px); }
 
 /* 左右滑動換分頁時,新分頁從旁邊滑進來 / when swiping between tabs, the new tab slides in from the side */
 #view.slide-left { animation: slide-from-right .22s ease-out; }
@@ -670,3 +766,171 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 .switch-row { height: auto; min-height: 56px; margin-top: 16px; padding: 8px 16px; }
 .switch-row b { display: block; font: 500 15px var(--font-tc); }
 .switch-row small { display: block; color: var(--muted); font: 400 12px var(--font-tc); margin-top: 2px; }
+/* 熊貓點一下會在原地「壓扁 → 拉長 → 彈幾下」,像果凍一樣,不會離開位置(app.js 加上 .boing)
+   Tapping a panda squishes it in place like jelly (squash, stretch, a few smaller bounces); it never leaves its spot (app.js adds .boing).
+   只動 transform,所以不會推動版面 / only transform moves, so the layout never shifts */
+.panda { cursor: pointer; transform-origin: 50% 100%; transition: transform .12s ease-out;
+  -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+.panda:active:not(.boing) { transform: scale(.94, .9); }
+.panda.boing { animation: panda-boing .66s ease-in-out; }
+@keyframes panda-boing {
+  0% { transform: none; }
+  15% { transform: scale(1.16, .82); }
+  35% { transform: scale(.9, 1.1); }
+  55% { transform: scale(1.07, .94); }
+  72% { transform: scale(.97, 1.03); }
+  86% { transform: scale(1.01, .99); }
+  100% { transform: none; }
+}
+/* 減少動態:不跳,只輕輕放大一下 / reduced motion: no hop, just a gentle swell */
+@media (prefers-reduced-motion: reduce) {
+  .panda { transition: none; }
+  .panda:active:not(.boing) { transform: none; }
+  .panda.boing { animation: panda-swell .3s ease-out; }
+}
+@keyframes panda-swell { 50% { transform: scale(1.06); } }
+
+/* ---------- 摸熊貓:愛心、對話泡泡、特別反應(app.js 的 heartsFrom / bubble / play)----------
+   Petting the panda: hearts, the speech bubble, special reactions (app.js heartsFrom / bubble / play)
+   #panda-fx 是蓋在最上面的透明層,不擋點擊;比小提示(60)高,愛心才能從提示的熊貓飄出來
+   #panda-fx is a see-through layer on top that never blocks taps; above the toast (60)
+   so hearts can rise out of the toast's panda; below the loading screen (100) */
+#panda-fx { position: fixed; inset: 0; pointer-events: none; z-index: 61; overflow: hidden; }
+#panda-fx .heart {
+  position: absolute; width: 0; height: 0;
+  animation: heart-float .95s ease-out both;
+}
+/* 愛心是 CSS 畫的裝飾字元 / the heart is a decorative glyph drawn by CSS */
+#panda-fx .heart::before {
+  content: "\2665"; position: absolute; transform: translate(-50%, -50%);
+  font: 400 18px/1 system-ui, sans-serif; color: #f07aa5; text-shadow: 0 1px 3px rgba(120, 40, 80, .25);
+}
+:root[data-theme="dark"] #panda-fx .heart::before { color: #ff9dc3; text-shadow: 0 1px 4px rgba(0, 0, 0, .45); }
+@keyframes heart-float {
+  0% { opacity: 0; transform: scale(.4); }
+  15% { opacity: 1; transform: translate(calc(var(--dx, 0px) * .2), -10px) scale(1.1); }
+  100% { opacity: 0; transform: translate(var(--dx, 0px), -78px) scale(.8); }
+}
+
+/* 對話泡泡:小圓角框 + 小尾巴(--tail = 尾巴離左邊多遠,對準熊貓)
+   Speech bubble: a small rounded box with a tail (--tail = how far from the left, pointing at the panda) */
+.panda-bubble {
+  position: absolute; max-width: 220px; padding: 7px 12px; border-radius: 14px;
+  background: var(--card); color: var(--ink); border: 1px solid var(--soft-2);
+  font: 500 13px/1.4 var(--font-tc); box-shadow: 0 6px 18px rgba(60, 40, 140, .18);
+  animation: bubble-life 2.2s ease-out both;
+}
+.panda-bubble::after {
+  content: ""; position: absolute; left: var(--tail, 50%); bottom: -6px; width: 10px; height: 10px;
+  background: var(--card); border: solid var(--soft-2); border-width: 0 1px 1px 0;
+  transform: translateX(-50%) rotate(45deg);
+}
+.panda-bubble.below::after { bottom: auto; top: -6px; border-width: 1px 0 0 1px; }
+:root[data-theme="dark"] .panda-bubble { box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+@keyframes bubble-life {
+  0% { opacity: 0; transform: translateY(6px) scale(.92); }
+  10% { opacity: 1; transform: none; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* 熊貓的特別反應(摸到最多下)/ the panda's special reactions (at the top of the streak) */
+.panda.react-roll { transform-origin: 50% 50%; animation: panda-roll 1s ease-in-out; }
+.panda.react-giggle { animation: panda-giggle .8s linear; }
+.panda.react-sway { animation: panda-sway 1.8s ease-in-out; }
+.panda.react-hug { animation: panda-hug 1s ease-in-out; }
+/* 翻滾:蹲一下、在原地轉一圈、壓一下 / roll: crouch, roll over in place, squish */
+@keyframes panda-roll {
+  0% { transform: none; }
+  15% { transform: scale(1.12, .84); }
+  45% { transform: rotate(160deg); }
+  75% { transform: rotate(340deg); }
+  88% { transform: rotate(360deg) scale(1.08, .92); }
+  100% { transform: rotate(360deg); }
+}
+/* 咯咯笑:很快地左右抖 / giggle: quick little shakes */
+@keyframes panda-giggle {
+  0%, 100% { transform: none; }
+  10%, 30%, 50%, 70% { transform: rotate(-5deg); }
+  20%, 40%, 60%, 80% { transform: rotate(5deg); }
+  90% { transform: scale(1.05, .95); }
+}
+/* 想睡:慢慢左右搖 / sleepy: a slow side-to-side sway */
+@keyframes panda-sway {
+  0%, 100% { transform: none; }
+  25% { transform: rotate(-8deg); }
+  50% { transform: rotate(0deg); }
+  75% { transform: rotate(8deg); }
+}
+/* 抱抱:輕輕擠一擠 / hug: a gentle squeeze */
+@keyframes panda-hug {
+  0%, 100% { transform: none; }
+  25% { transform: scale(1.12, .88); }
+  45% { transform: scale(1.04, .96); }
+  65% { transform: scale(1.12, .88); }
+}
+
+/* ---- 帶熊貓的小提示(Figma「Native feedback toast」)/ the toast with a panda ("Native feedback toast") ---- */
+#toast.cheer {
+  border-radius: 20px; padding: 7px 16px 7px 8px; gap: 10px;
+  white-space: normal; text-align: left; max-width: min(340px, calc(100% - 32px));
+  /* 依內容決定寬度,不然 left:50% 會讓它最多只有半個螢幕寬、字太早換行 */
+  /* size to the text; otherwise left:50% caps it at half the screen and the text wraps too early */
+  width: max-content;
+}
+#toast .toast-panda { width: 37px; height: 28px; object-fit: contain; flex: none; }
+#toast .toast-text { display: flex; flex-direction: column; min-width: 0; }
+#toast .toast-text b { font: 700 14px/1.3 var(--font-tc); }
+#toast .toast-text small { font: 400 12px/1.35 var(--font-tc); opacity: .85; }
+/* 大慶祝:熊貓蹦一下、晃一晃 / a celebration: the panda pops and wiggles */
+#toast.big .toast-panda { animation: toast-pop .9s .15s ease-out both; }
+@keyframes toast-pop {
+  0% { transform: scale(.6); }
+  30% { transform: scale(1.3) rotate(-8deg); }
+  50% { transform: scale(1.1) rotate(8deg); }
+  70% { transform: scale(1.15) rotate(-5deg); }
+  100% { transform: none; }
+}
+
+/* 減少動態:愛心在原地淡入淡出、不飛;熊貓只輕輕放大;泡泡只淡出不移動
+   Reduced motion: hearts fade in place without flying; pandas only swell gently;
+   the bubble fades without moving */
+@media (prefers-reduced-motion: reduce) {
+  #panda-fx .heart { animation: heart-fade .8s ease-out both; }
+  .panda.react-roll, .panda.react-giggle, .panda.react-sway, .panda.react-hug { animation: panda-swell .5s ease-out; }
+  .panda-bubble { animation: bubble-fade 2.2s ease-out both; }
+  #toast.big .toast-panda { animation: panda-swell .5s ease-out; }
+}
+@keyframes heart-fade { 0%, 100% { opacity: 0; } 30% { opacity: 1; } }
+@keyframes bubble-fade { 0% { opacity: 0; } 10%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---- 長清單 / long lists ---- */
+/* 「新增」按鈕:清單很長時停在底部分頁列上面,不用捲到最後。分頁列不會跟著 #view 放大,所以除以 --zoom。
+   z-index 要比標題圖(5)、分頁列(20)、教學(32–35)、確認視窗(40)、提示(60)都低
+   The "add" button: on a long list it stays just above the bottom tab bar, so there's no need to scroll
+   to the end. The tab bar doesn't zoom with #view, hence the division by --zoom.
+   Its z-index stays below the banner (5), tab bar (20), tutorial (32–35), pop-ups (40) and toast (60) */
+.add-sticky {
+  position: sticky; z-index: 4;
+  bottom: calc((var(--nav-h) + 10px + env(safe-area-inset-bottom)) / var(--zoom, 1));
+}
+/* 「顯示更多」/ "Show more" */
+.more-btn { display: block; width: 100%; min-height: 44px; margin: 8px 0; border-radius: 14px; background: var(--soft); font: 500 14px var(--font-tc); text-align: center; }
+#search-results .more-btn { margin-top: 18px; }
+
+/* ---- 正在存檔的按鈕(app.js 加上 disabled 和 aria-busy)/ a button that is saving (app.js adds disabled and aria-busy) ---- */
+button[aria-busy="true"] { opacity: .65; cursor: progress; }
+.btn[aria-busy="true"]::after {
+  content: ""; flex: none; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: busy-spin .8s linear infinite;
+}
+@keyframes busy-spin { to { transform: rotate(360deg); } }
+/* 減少動態:圈圈不轉 / reduced motion: the ring doesn't turn */
+@media (prefers-reduced-motion: reduce) { .btn[aria-busy="true"]::after { animation: none; } }
+
+/* ---- 錯誤提示:粉色的「!」;句子比較長,所以可以換行 / error toast: a pink "!"; its texts are longer, so they may wrap ---- */
+#toast .tick { flex: none; }
+#toast .tick.warn { background: #ff9dbb; color: #2f2a52; font-weight: 800; }
+#toast:has(.tick.warn) {
+  white-space: normal; text-align: left; border-radius: 20px; width: max-content; max-width: min(340px, calc(100% - 32px));
+}
