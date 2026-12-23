@@ -9,6 +9,12 @@
     <!-- PyApplication:App 關著時(鬧鐘、小工具)也能啟動 Python
          PyApplication: starts Python even when the app is closed (alarms, widget) -->
     <application android:name="com.chaquo.python.android.PyApplication" tools:replace="android:name">
+        <!-- 手機換深色模式、字體大小、語言或分割畫面時,不要重開畫面(不然填到一半的表單會不見)
+             Don't restart the screen when the phone changes dark mode, font size, language or
+             split screen (a half-filled form would be lost). The first four are Briefcase's own. -->
+        <activity android:name="org.beeware.android.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|density|locale|layoutDirection|keyboard|navigation"
+            tools:replace="android:configChanges" />
         <receiver android:name="trackly.alarms.AlarmReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
