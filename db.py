@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
 import categories
+import moods
 
 # 檔案位置:可以用環境變數改(測試就是這樣用暫存資料夾,不會動到真的資料)
 # File locations: environment variables can override them (tests use this to point at a
@@ -47,9 +48,6 @@ PHOTO_TYPES = {
     "image/gif": (".gif", lambda raw: raw.startswith(b"GIF8")),
     "image/webp": (".webp", lambda raw: raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"),
 }
-# 心情:開心 / 平靜 / 疲倦 / 難過(介面上顯示成表情或文字)
-# Moods: happy / calm / tired / sad (shown as faces or words on screen)
-MOODS = ["happy", "calm", "tired", "sad"]
 PERIODS = ("day", "week", "month", "year")
 
 # 設定可以選的值(每個設定的預設值與檢查方式見下面的 SETTINGS)
@@ -545,13 +543,6 @@ def _photo_swap(old, data_url=None, remove=False):
 
 
 # ---------- Journal(日記:文字 + 照片 + 標籤 / text + photo + tags) ----------
-def _mood(value):
-    """一定要是 MOODS 裡的一個 / Must be one of MOODS."""
-    if value not in MOODS:
-        raise ValueError("Please choose a mood")
-    return value
-
-
 def _tags(value):
     """標籤:最多 5 個,每個最多 20 字,重複的只留一個;存成以逗號分隔的字串
     Tags: at most 5, each up to 20 characters, duplicates removed; stored as one
@@ -574,7 +565,7 @@ def _journal_fields(d):
     """檢查一篇日記,回傳要存的欄位 / Check one journal entry and return the columns to store."""
     return (
         _date(d.get("date")),
-        _mood(d.get("mood")),
+        moods.check(d.get("mood")),
         _text(d.get("title"), "Title", 80),
         _text(d.get("body"), "Your thoughts", 5000),
         _text(d.get("photo"), "Cover emoji", 8, required=False),    # API 的 "photo" 是封面表情(歷史命名)/ the API's "photo" is the cover emoji (old name)
@@ -663,7 +654,7 @@ def get_mood(day):
 
 
 def set_mood(day, mood):
-    _kv_set(f"mood:{_date(day)}", _mood(mood))
+    _kv_set(f"mood:{_date(day)}", moods.check(mood))
     return mood
 
 

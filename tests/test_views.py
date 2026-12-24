@@ -52,6 +52,7 @@ PARAMS = {
     "error": [{"message": "Amount must be greater than 0"}],
     "pick": [{"kind": "taskCategory"}, {"kind": "expenseCategory"}],
     "modal": [{"kind": "deleteTask"}],
+    "moodPick": [{"kind": "home"}, {"kind": "journal"}],
     "tutorial": [{"step": 0}],
 }
 FRAGMENTS = {"searchResults"}      # returns "" until there is a query (covered by the search tests)
@@ -126,8 +127,7 @@ def test_pandas_are_tappable(client):
     """每隻熊貓都有 class="panda",app.js 才能讓牠彈跳 / every panda has class="panda" so app.js can bounce it."""
     tasks = render(client, "tasks", ui={**UI, "cl": {"date": "2026-11-20"}})["html"]
     assert tasks.count('<img class="panda" src="/static/img/panda-') == 2  # 空白狀態 + 進度卡 / empty state + progress card
-    for screen, params in (("about", None), ("tutorialDone", None), ("tutorial", {"step": 0})):
-        assert '<img class="panda"' in render(client, screen, params)["html"]
+    assert '<img class="panda"' in render(client, "tutorialDone")["html"]
 
 
 def test_expense_screen_totals_trend_and_list(client):
@@ -265,33 +265,6 @@ def test_picker_options_follow_kind(client):
                                         ("leave", "離開編輯畫面？")])
 def test_modals(client, kind, text):
     assert text in render(client, "modal", {"kind": kind})["html"]
-
-
-def test_tutorial_cards(client):
-    assert "01 / 08 &nbsp;心情小站" in render(client, "tutorial", {"step": 0})["html"]
-    last = render(client, "tutorial", {"step": 7})["html"]
-    assert "08 / 08" in last and "完成 ♡" in last
-    r = client.post("/ui/render", json={"screen": "tutorial", "params": {"step": 8}, "ui": UI})
-    assert r.status_code == 400
-
-
-@pytest.mark.parametrize("lang", ["zh", "en"])
-def test_tutorial_steps_explain_the_buttons(lang):
-    # 每一步都是 (標題, 2–4 行說明[, 2–4 行打開後的說明]),步數和 TUTORIAL 一樣,每一步都說要點哪裡
-    # Every step is (title, 2–4 lines of text[, 2–4 lines inside]), as many steps as TUTORIAL,
-    # and every step says what to tap
-    from i18n import LANGS
-    from views.onboarding import TUTORIAL_STEPS
-    steps = LANGS[lang]["tut"]
-    assert len(steps) == TUTORIAL_STEPS
-    tap = "點" if lang == "zh" else "tap"
-    for title, *texts in steps:
-        assert title and all(2 <= len(x.split("\n")) <= 4 for x in texts)
-        assert tap in texts[0].lower()
-        if len(texts) == 2:                          # 打開後:點 ‹ 回來 / inside: tap ‹ to come back
-            assert tap in texts[1].lower() and "‹" in texts[1]
-    # 選期間那一步列出四個期間 / the period step names all four periods
-    assert all(word in steps[4][1] for word in ("Today", "Week", "Month", "Year"))
 
 
 def test_welcome_flag(client):
@@ -443,7 +416,7 @@ def test_toast_strings_sent_to_app(client):
 
 def test_tutorial_done_screen(client):
     html = render(client, "tutorialDone")["html"]
-    assert "教學完成！" in html and html.count("<li>") == 8 and 'data-act="finishTutorialDone"' in html
+    assert "準備好了！" in html and html.count("<button") == 1 and 'data-act="finishTutorialDone"' in html
 
 
 def test_avatar_choices_include_upload(client):
@@ -520,8 +493,8 @@ def test_journal_form_moods_are_faces_only(client):
     draft = client.post("/ui/draft", json={"kind": "journal", "ui": UI}).get_json()
     html = render(client, "journalForm", draft=draft)["html"]
     moods = re.search(r'<div class="mood-pick">(.*?)</div>', html).group(1)
-    assert moods.count("mood-btn") == 4 and "mood-happy.svg" in moods
-    assert text_of(moods).strip() == ""                     # no words, only the faces
+    assert moods.count('class="mood-btn') == 5 and "mood-happy.svg" in moods      # 4 faces + "more"
+    assert text_of(moods).strip() == "＋"                   # no words, only the faces
     assert 'aria-label="開心"' in moods                     # the word stays for screen readers
 
 

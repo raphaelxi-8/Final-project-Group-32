@@ -3,7 +3,7 @@ First launch, welcome, tutorial, the error screen and confirm pop-ups."""
 
 from i18n import translate_error
 
-from .ui import CHECK_MARK, IMG, avatar_choices, draft_avatar, esc, nl, panda_img, primary, screen
+from .ui import IMG, avatar_choices, draft_avatar, esc, nl, panda_img, primary, screen
 
 
 # ================================================================= FIRST LAUNCH / WELCOME / ERROR
@@ -53,14 +53,11 @@ def error(c, p):
 def tutorial_done(c, p):
     """教學完成畫面 / The "tutorial complete" screen."""
     t = c.t
-    items = "".join(f'<li>{CHECK_MARK}<span>{esc(x)}</span></li>' for x in t("tut_done_items"))
     return f"""<div class="screen tut-done">
       <div class="confetti">🎉 ✨ 🌷 ✨ 🎉</div>
       {panda_img("panda-leaves.png")}
       <h1>{esc(t("tut_done_title"))}</h1><p class="note">{esc(t("tut_done_sub"))}</p>
-      <ul>{items}</ul>
-      {primary(t("start_my_day"), "finishTutorialDone", extra_class="center")}
-      <button class="btn soft center" data-act="replayTutorial">{esc(t("watch_again"))}</button></div>"""
+      {primary(t("start_my_day"), "finishTutorialDone", extra_class="center")}</div>"""
 
 
 
@@ -94,52 +91,51 @@ def modal(c, p):
             f'<button class="btn soft" data-m="cancel">{esc(t(cancel))}</button></div></div>')
 
 
-# 新手教學的 8 步:每一步在哪個畫面(screen)、要點哪裡(target,#view 裡的 CSS 選擇器)、怎樣算做完(done)。
-#   "tap"  = 點目標(有按鈕就真的執行)就到下一步
-#   "open" = 目標會打開另一個畫面(表單 / 統計);打開後同一步進入「裡面」階段,改成點左上角的 ‹ 回來
-#            (教學什麼都不存),回來就到下一步
+# 新手教學:像一般 App 的導覽,一次只亮一個地方,旁邊一張小卡片指著它,說一句話。
+#   screen = 在哪個畫面;target = 亮哪裡(CSS 選擇器)
+#   done = "next":看完按「下一步」(點亮的地方也可以);什麼都不會打開
+#          "tap" :自己點亮著的分頁過去,這樣就學會分頁在哪裡(卡片上沒有「下一步」)
+#   live = 目標裡的按鈕是真的(選心情);其他的目標點了只會到下一步
+#   part = 屬於哪一站(卡片下面的小圓點)
 # shell() 把這張表放在 #tutorial 的 data-steps 上,app.js 照著跑。
-# The 8 tutorial steps: which screen, what to tap (target = a CSS selector inside #view) and when
-# the step counts as done.
-#   "tap"  = tapping the target (running its button for real) moves on
-#   "open" = the target opens another screen (a form / Statistics); then the same step's "inside"
-#            phase asks you to tap ‹ to come back (the tutorial saves nothing), which moves on
+# The tutorial works like the tour in any other app: one thing lights up at a time and a small card
+# points at it with one short sentence.
+#   screen = which screen; target = what lights up (a CSS selector)
+#   done = "next": read it, then press Next (tapping the lit thing works too); nothing opens
+#          "tap":  tap the lit tab yourself to go there, which teaches where the tabs are (no Next)
+#   live = the buttons in the target are real (picking a mood); any other target just moves on
+#   part = which stop it belongs to (the dots on the card)
 # shell() puts this list on #tutorial's data-steps and app.js follows it.
 TUTORIAL = [
-    {"screen": "home", "target": ".mood-row", "done": "tap"},
-    {"screen": "tasks", "target": "[data-act=newTask]", "done": "open"},
-    {"screen": "tasks", "target": ".progress-card", "done": "tap"},
-    {"screen": "expense", "target": "[data-act=newExpense]", "done": "open"},
-    {"screen": "expense", "target": ".periods", "done": "tap"},
-    {"screen": "expense", "target": ".total-card", "done": "open"},
-    {"screen": "journal", "target": "[data-act=newJournal]", "done": "open"},
-    {"screen": "settings", "target": ".theme-row .switch", "done": "tap"},
+    {"screen": "home", "target": ".mood-row", "done": "next", "live": True, "part": 0},
+    {"screen": "home", "target": "#tabs [data-tab=tasks]", "done": "tap", "part": 1},
+    {"screen": "tasks", "target": "#view [data-act=newTask]", "done": "next", "part": 1},
+    {"screen": "tasks", "target": "#tabs [data-tab=expense]", "done": "tap", "part": 2},
+    {"screen": "expense", "target": "#view [data-act=newExpense]", "done": "next", "part": 2},
+    {"screen": "expense", "target": "#tabs [data-tab=journal]", "done": "tap", "part": 3},
+    {"screen": "journal", "target": "#view [data-act=newJournal]", "done": "next", "part": 3},
+    {"screen": "journal", "target": "#tabs [data-tab=settings]", "done": "tap", "part": 4},
+    {"screen": "settings", "target": "#view [data-act=replayTutorial]", "done": "next", "part": 4},
 ]
 TUTORIAL_STEPS = len(TUTORIAL)
-# 「裡面」階段要點的目標:畫面左上角的 ‹ / the inside phase's target: the screen's ‹ (top left)
-TUTORIAL_BACK = "[data-act=back]"
-
+TUTORIAL_PARTS = TUTORIAL[-1]["part"] + 1
 
 @screen("tutorial")
 def tutorial_card(c, p):
-    """新手教學卡片(設計稿:Tutorial 01–05);phase = "tap"(點目標)或 "inside"(打開的畫面裡,點 ‹ 回來)
-    A tutorial card (in the design: Tutorial 01–05): step number, text, progress bar, buttons.
-    phase = "tap" (tap the target) or "inside" (in the screen it opened: tap ‹ to come back)."""
-    step = p.get("step")
-    if not isinstance(step, int) or isinstance(step, bool) or not 0 <= step < TUTORIAL_STEPS:
+    """教學的小卡片:標題、一句話、小圓點、返回 / 下一步(要點分頁的步驟改成「點 …」的提示)
+    The tour's small card: title, one sentence, dots, Back / Next (on a "tap" step a "Tap …" hint
+    replaces Next, so there is always exactly one way forward)."""
+    i = p.get("step")
+    if not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < TUTORIAL_STEPS:
         raise ValueError("Unknown tutorial step")
-    phase = p.get("phase", "tap")
-    if phase not in ("tap", "inside") or (phase == "inside" and TUTORIAL[step]["done"] != "open"):
-        raise ValueError("Unknown tutorial step")
-    t = c.t
-    # 文字:(標題, 說明) 或 (標題, 說明, 打開後的說明) / texts: (title, text) or (title, text, inside text)
-    parts = t("tut")[step]
-    title, text = parts[0], parts[2] if phase == "inside" else parts[1]
-    last = step == TUTORIAL_STEPS - 1
-    # {step + 1:02d}:補 0 成兩位數,例如 01 / pads to two digits, e.g. 01
-    return (f'<div class="h"><b>{step + 1:02d} / {TUTORIAL_STEPS:02d} &nbsp;{esc(title)}</b>'
-            f'{panda_img()}</div><p>{nl(text)}</p>'
-            f'<div class="bar"><i style="width:{(step + 1) / TUTORIAL_STEPS * 100:.0f}%"></i></div>'
-            f'<div class="acts"><button data-tut="back">{esc(t("tut_back"))}</button>'
-            f'<button data-tut="skip">{esc(t("tut_skip"))}</button>'
-            f'<button class="next" data-tut="next">{esc(t("tut_done") if last else t("tut_next"))}</button></div>')
+    t, step, last = c.t, TUTORIAL[i], i == TUTORIAL_STEPS - 1
+    title, text = t("tut")[i]
+    skip = "" if last else f'<button class="skip" data-tut="skip">{esc(t("tut_skip"))}</button>'
+    back = f'<button class="prev" data-tut="back">{esc(t("tut_back"))}</button>' if i else ""
+    if step["done"] == "tap":
+        forward = f'<span class="tap-hint">👇 {esc(t("tut_tap"))}</span>'
+    else:
+        forward = f'<button class="next" data-tut="next">{esc(t("tut_done") if last else t("tut_next"))}</button>'
+    dots = "".join(f'<i{" class=on" if n == step["part"] else ""}></i>' for n in range(TUTORIAL_PARTS))
+    return (f'<div class="h"><b>{esc(title)}</b>{skip}</div><p>{nl(text)}</p>'
+            f'<div class="acts"><span class="dots" aria-hidden="true">{dots}</span>{back}{forward}</div>')

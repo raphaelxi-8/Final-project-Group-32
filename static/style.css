@@ -33,6 +33,9 @@
   --font-tc: "Noto Sans TC", "Nunito", system-ui, sans-serif;
   --font-hand: "Caveat", cursive;
   --nav-h: 80px;
+  /* 鏡頭挖孔的高度:瀏覽器說的,或 Android App 說的(--cutout,見 trackly/android.py),取大的
+     the camera cutout's height: from the browser or the Android app (--cutout, see trackly/android.py), whichever is bigger */
+  --safe-top: max(env(safe-area-inset-top), var(--cutout, 0px));
   color-scheme: light;
 }
 
@@ -89,13 +92,18 @@ html, body { height: 100%; overflow: hidden; }
   background: var(--bg);
 }
 /* overscroll none: a screen that fits doesn't stretch / bounce when you drag it */
-#scroller { height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+#scroller { height: 100%; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 #scroller::-webkit-scrollbar { display: none; }
-/* the banner sits right at the top edge (the app is fullscreen; it's decoration, fine beside a camera cutout) */
-.brand-header { height: 60px; position: sticky; top: 0; z-index: 5; background: var(--bg); }
-.brand-header img { width: 100%; height: 60px; object-fit: cover; }
-:root[data-theme="dark"] .brand-header img { opacity: .85; }
+/* 標題圖:淺色 / 深色各一張,照原本的比例顯示(不壓扁);貼著螢幕最上緣,鏡頭挖孔剛好落在中間的空白處
+   The banner: one picture for light mode, one for dark, shown in its own proportions (never squashed). It
+   touches the top edge of the screen, so a camera cutout falls on the empty middle of the picture */
+.brand-header {
+  flex: none; position: sticky; top: 0; z-index: 5; aspect-ratio: 513 / 76; max-height: 88px;
+  background: #ebebf8 url("img/brand-header.png") center / cover no-repeat;
+}
+:root[data-theme="dark"] .brand-header { background: #38296a url("img/brand-header-dark.png") center / cover no-repeat; }
 #view {
+  flex: 1 0 auto; min-width: 0;                 /* 填滿標題圖下面的空間 / fills the space below the banner */
   padding: 8px 0 calc(var(--nav-h) + 12px + env(safe-area-inset-bottom));
 }
 .screen { padding: 0 24px; }
@@ -280,12 +288,19 @@ input.box {
 }
 .date-pill img { width: 24px; height: 24px; }
 .mood-row { display: flex; align-items: center; margin: 4px 0 6px; height: 44px; }
-.mood-row .label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; white-space: nowrap; font: 400 16px var(--font-tc); }
-:root:lang(en) .mood-row .label { font-size: 14px; }
-.mood-row .label img { width: 30px; height: 30px; }
+.mood-row .label { flex: 1; padding-left: 6px; min-width: 0; white-space: nowrap; font: 400 16px var(--font-tc); }
+:root:lang(en) .mood-row .label { font-size: clamp(11px, 4.4cqi, 14px); }
 .mood-btn { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; margin-right: 2px; }
 .mood-btn img { width: 28px; height: 28px; }
 .mood-btn[aria-pressed="true"] { background: var(--soft); }
+/* 「＋」/ 自己選的 emoji:虛線圓圈,和新增類別的樣子一樣 / "＋" / the user's own emoji: a dashed circle, like "add a category" */
+.mood-more { font-size: 20px; line-height: 1; color: var(--muted); border: 1.5px dashed var(--accent-soft); }
+.mood-more[aria-pressed="true"] { font-size: 25px; border-style: solid; border-color: transparent; color: inherit; }
+/* 更多心情畫面 / the "More moods" screen */
+.mood-group { font: 500 14px var(--font-tc); color: var(--muted); margin: 20px 0 8px; }
+.mood-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.mood-grid button { height: 48px; border-radius: 16px; background: var(--card); border: 1px solid var(--soft); font-size: 26px; line-height: 1; }
+.mood-grid button[aria-pressed="true"] { background: var(--soft); border-color: var(--accent); }
 /* 日記表單的心情:只有表情 / journal form moods: faces only */
 .mood-pick { display: flex; justify-content: space-between; gap: 8px; }
 .mood-pick .mood-btn { flex: 1; height: 56px; border-radius: 16px; margin: 0; background: var(--soft); }
@@ -502,23 +517,29 @@ html.touring .panda { pointer-events: none; cursor: default; }
   animation: tut-glow 1.4s ease-in-out infinite;
 }
 @keyframes tut-glow { 50% { opacity: .45; transform: scale(1.04); } }
+/* 小卡片:指著亮起來的地方;位置(left / top / --arrow)由 app.js 算 / the small card pointing at the lit thing; app.js works out left / top / --arrow */
 #tutorial {
-  position: fixed; z-index: 35; left: 50%; transform: translateX(-50%);
-  bottom: calc(var(--nav-h) + 14px + env(safe-area-inset-bottom));
-  transition: top .25s ease, bottom .25s ease;
-  /* 寬的畫面往右偏 50px(設計稿);窄的手機少偏一點,右邊至少留 12px
-     Shifted 50px right on wide screens (design); less on narrow phones so 12px stays on the right */
-  width: calc(100% - 32px); max-width: 276px; margin-left: clamp(0px, calc(50% - 150px), 50px);
-  background: var(--card); border: 2px solid var(--accent); border-radius: 22px; padding: 14px 10px 10px 12px;
+  position: fixed; z-index: 35; width: min(300px, calc(100% - 28px));
+  background: var(--card); border-radius: 20px; padding: 14px 16px 12px;
+  box-shadow: 0 16px 40px rgba(20, 10, 60, .35); transition: left .25s ease, top .25s ease;
 }
-#tutorial .h { display: flex; justify-content: space-between; align-items: flex-start; }
-#tutorial .h b { font: 700 14px var(--font-tc); margin-top: 6px; }
-#tutorial .h img { width: 54px; height: 32px; object-fit: cover; border-radius: 4px; }
-#tutorial p { font: 400 13px/1.55 var(--font-tc); margin: 6px 0 10px; }
-#tutorial .bar { margin: 0 4px 12px; height: 4px; }
-#tutorial .acts { display: flex; gap: 6px; }
-#tutorial .acts button { height: 44px; padding: 0 10px; border-radius: 14px; background: var(--soft); font: 400 13px var(--font-tc); }
-#tutorial .acts .next { flex: 1; background: var(--accent); color: var(--accent-ink); }
+#tutorial::after {
+  content: ""; position: absolute; left: clamp(22px, var(--arrow, 50%), calc(100% - 22px)); top: -7px;
+  width: 16px; height: 16px; margin-left: -8px; background: inherit; border-radius: 4px; transform: rotate(45deg);
+}
+#tutorial.up::after { top: auto; bottom: -7px; }
+#tutorial .h { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 32px; }
+#tutorial .h b { font: 700 calc(17px * var(--zoom, 1))/1.3 var(--font-tc); }
+#tutorial p { font: 400 calc(15px * var(--zoom, 1))/1.5 var(--font-tc); margin: 2px 0 10px; }
+#tutorial .acts { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+#tutorial .dots { display: flex; gap: 5px; margin-right: auto; }
+#tutorial .dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--soft-2); transition: width .2s; }
+#tutorial .dots i.on { width: 18px; background: var(--accent); }
+#tutorial button { min-height: 44px; border-radius: 14px; font: 500 14px var(--font-tc); }
+#tutorial .skip { color: var(--muted); padding: 0 8px; margin: -6px -8px -6px 0; }
+#tutorial .prev { color: var(--muted); padding: 0 10px; }
+#tutorial .next { background: var(--accent); color: var(--accent-ink); padding: 0 20px; font-weight: 700; }
+#tutorial .tap-hint { font: 700 14px var(--font-tc); white-space: nowrap; padding: 0 6px; }
 
 
 /* =====================================================================
@@ -557,7 +578,7 @@ html.touring .panda { pointer-events: none; cursor: default; }
 
 /* ---- the "saved" bubble at the top ---- */
 #toast {
-  top: calc(14px + env(safe-area-inset-top)); bottom: auto; left: 50%;
+  top: calc(14px + var(--safe-top)); bottom: auto; left: 50%;
   background: #2f2a52; color: #fff; border-radius: 999px; padding: 9px 16px 9px 10px;
   display: flex; align-items: center; gap: 8px; font: 600 14px var(--font-tc); white-space: nowrap;
   box-shadow: 0 10px 24px rgba(40, 30, 90, .28);
@@ -675,19 +696,12 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 .sticky-note { display: flex; flex-direction: column; gap: 4px; }
 .sticky-note .more { align-self: flex-end; font-size: 11px; color: #766c91; }
 
-/* ---- tutorial: dashed highlight, completion screen ---- */
-/* target sits in the lower half → card moves to the top so it never covers it */
-#tutorial.top { bottom: auto; top: calc(14px + env(safe-area-inset-top)); }
-@media (prefers-reduced-motion: reduce) { #tut-spot, #tut-spot::after { animation: none !important; transition: none; } }
-#tutorial { border-color: var(--accent); box-shadow: 0 16px 40px rgba(60, 40, 140, .25); }
+/* ---- tutorial: the finished screen ---- */
+@media (prefers-reduced-motion: reduce) { #tut-spot, #tut-spot::after, #tutorial { animation: none !important; transition: none; } }
 .tut-done { text-align: center; padding-top: 10px; }
-.tut-done .confetti { font-size: 26px; letter-spacing: 6px; margin-bottom: 8px; }
+.tut-done .confetti { font-size: 24px; letter-spacing: 2px; white-space: nowrap; margin-bottom: 8px; }
 .tut-done .panda { width: 96px; height: 60px; object-fit: contain; margin: 0 auto 6px; }
 .tut-done h1 { font: 700 24px var(--font-tc); margin: 6px 0 6px; }
-.tut-done ul { list-style: none; padding: 0; margin: 16px 0 22px; text-align: left; background: var(--card); border-radius: 20px; }
-.tut-done li { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); font: 400 14px var(--font-tc); }
-.tut-done li:last-child { border-bottom: 0; }
-.tut-done li svg { color: var(--accent); flex: none; }
 
 /* ---- avatar choices: panda, cozy photo, or upload your own ---- */
 .avatar-grid.three { grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -726,9 +740,23 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 .mini-legend .r { gap: 4px; }
 /* 今日心情:窄的時候心情按鈕變小一點,文字可以換行 / today's mood: on narrow screens the mood buttons shrink and the label may wrap */
 .home-card { container-type: inline-size; }
-.mood-row .mood-btn { width: clamp(36px, 12.5cqi, 44px); }
+.mood-row .mood-btn { width: clamp(34px, 12.5cqi, 44px); }
 .mood-row .label { white-space: normal; line-height: 1.15; }
-.mood-row .label img { flex: none; }
+/* ---- 首頁剛好填滿手機:高的螢幕把多出來的空間分給照片和兩張小卡,不會空一大塊在底下。
+        照片最高到正方形、小卡最高 360px;矮的螢幕維持原本大小,可以捲動
+        Home fits the phone: on a tall screen the photo and the two small cards share the extra space
+        instead of leaving a gap below. The photo grows to a square at most and the small cards to
+        360px; on a short screen everything keeps its size and scrolls ---- */
+#view:has(> .home) { display: flex; flex-direction: column; }
+.home { flex: 1; width: 100%; display: flex; flex-direction: column; container-type: inline-size; }
+.home-card { flex: 2 1 auto; max-height: calc(100cqi + 50px); display: flex; flex-direction: column; align-items: flex-start; }
+.home-card .mood-row { width: 100%; flex: none; }
+.home-card .photo-card { flex: 1 0 auto; }
+.home-grid { flex: 1 1 auto; max-height: 360px; }
+.mini-card { height: auto; min-height: 216px; display: flex; flex-direction: column; }
+.mini-head, .mini-total { flex: none; }
+.mini-tasks { flex: 1 1 0; min-height: 144px; margin-bottom: 19px; }
+.mini-legend { flex: 1; max-height: 150px; display: flex; flex-direction: column; justify-content: space-evenly; }
 /* Check List 的日期列:窄的時候內距變小,日期不會被擠出去 / Check List date bar: less padding when narrow so the date fits */
 .date-nav .mid { min-width: 0; padding: 0 6px; }
 

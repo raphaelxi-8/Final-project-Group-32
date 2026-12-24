@@ -157,7 +157,7 @@ Call it after adding / editing / deleting an expense to refresh the cards.
 | Field | Rules |
 |---|---|
 | `date` | required date |
-| `mood` | required: `happy`, `calm`, `tired` or `sad` (開心 / 平靜 / 疲倦 / 難過) |
+| `mood` | required: `happy`, `calm`, `tired` or `sad` (開心 / 平靜 / 疲倦 / 難過), or exactly one emoji such as `🥳` |
 | `title` | required, max 80 characters |
 | `body` | required ("Your thoughts"), max 5000 characters |
 | `photo` | optional cover emoji, max 8 characters |
@@ -196,7 +196,7 @@ const photo_data = fileInput.files[0] ? await readAsDataURL(fileInput.files[0]) 
 { "date": "2026-11-18", "mood": "happy" }
 ```
 
-`mood` must be `happy`, `calm`, `tired` or `sad`. Response: `{"mood": "happy"}`.
+`mood` must be `happy`, `calm`, `tired` or `sad`, or exactly one emoji. Response: `{"mood": "happy"}`.
 Read it back through `GET /api/data?day=...` (`mood`, `""` when not chosen yet).
 
 ---
@@ -260,7 +260,7 @@ and gets back:
 
 Screen names are the keys of `views.SCREENS` (`home`, `tasks`, `taskForm`, `expense`, `stats`, `calendar`,
 `journal`, `journalForm`, `settings`, `nameSetup`, `welcome`, `error`, …), plus `modal` (`params.kind`)
-and `tutorial` (`params.step`, 0–7). The `ui` object carries the current filters and selected dates; anything
+and `tutorial` (`params.step`, 0–8). The `ui` object carries the current filters and selected dates; anything
 left out falls back to today / "all".
 
 `panda` (built in `views/panda.py`, lines in `i18n.py`):
@@ -270,7 +270,8 @@ left out falls back to today / "all".
   "mid": ["休息一下也沒關係", "..."], "max": ["我們一起休息吧", "..."] }
 ```
 
-`mood` is `"happy" | "calm" | "tired" | "sad" | ""` (none picked). Tapping the panda this many times in a
+`mood` is `"happy" | "calm" | "tired" | "sad" | ""` (none picked). An emoji mood counts as the closest of
+the four (`moods.feeling`), or `""` when it is in none of the groups. Tapping the panda this many times in a
 row: from `steps[0]` on, a speech bubble with a line from `mid`; at exactly `steps[1]`, the special
 animation named by `react` (`roll` happy, `giggle` calm or none, `sway` tired, `hug` sad) and a line
 from `max`. Lines are in the current language.

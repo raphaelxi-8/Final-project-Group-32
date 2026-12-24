@@ -2,10 +2,11 @@
 Journal tab: week strip, journal cards, the journal form, photos and search."""
 
 import db
+import moods
 
 from . import panda
 from .ui import (IMG, PRESET_TAGS, SEARCH_ROWS, Form, add_days, esc, fmt_date, fmt_short, form, month_name,
-    more_button, next_step, nl, parse, pressed, primary, screen, state_screen, title_row)
+    mood_buttons, more_button, next_step, nl, parse, pressed, primary, screen, state_screen, title_row)
 
 
 # ================================================================= JOURNAL
@@ -75,11 +76,6 @@ def journal_form(c, p):
     chosen = list(d.get("tags") or [])
     # 預設標籤 + 使用者自己加的(不重複)/ preset tags + the user's own (no repeats)
     all_tags = PRESET_TAGS + [x for x in chosen if x not in PRESET_TAGS]
-    # 心情只顯示表情(和首頁一樣),文字放在 aria-label 給讀屏軟體
-    # Moods show only the faces (like Home); the word goes in aria-label for screen readers
-    moods = "".join(f'<button class="mood-btn" data-act="jMood" data-arg="{m}" aria-pressed="{pressed(d.get("mood") == m)}" '
-                    f'aria-label="{esc(t("moods")[m])}"><img class="ico" src="{IMG}mood-{m}.svg" alt=""></button>'
-                    for m in db.MOODS)
     tags = "".join(f'<button data-act="jTag" data-arg="{esc(x)}" aria-pressed="{pressed(x in chosen)}">{esc(x)}</button>'
                    for x in all_tags)
     thumb = draft_photo(d)
@@ -87,7 +83,7 @@ def journal_form(c, p):
     return f"""<div class="screen">{title_row(t("journal_editor"))}
       <label class="row-input j-date" style="background:var(--soft);margin-top:16px"><input type="date" data-bind="date" value="{esc(d.get("date"))}"></label>
       <label class="field-label">{esc(t("todays_mood"))}</label>
-      <div class="mood-pick">{moods}</div>
+      <div class="mood-pick">{mood_buttons(c, d.get("mood"), "jMood", "journal")}</div>
       <input class="box" style="margin-top:16px" data-bind="title" maxlength="80" value="{esc(d.get("title"))}" placeholder="{esc(t("journal_title_ph"))}">
       <textarea class="box" style="margin-top:16px" data-bind="body" maxlength="5000" placeholder="{esc(t("journal_body_ph"))}">{esc(d.get("body"))}</textarea>
       <button class="photo-row" data-act="go" data-arg="photos">＋ {esc(t("choose_photo"))}{thumb_html}</button>
@@ -113,7 +109,7 @@ class JournalForm(Form):
     def draft(self, c, record):
         """表單一開始的內容 / Starting form values."""
         if record:
-            return {"date": record["date"], "mood": record["mood"] if record["mood"] in db.MOODS else "happy",
+            return {"date": record["date"], "mood": record["mood"] if moods.is_mood(record["mood"]) else "happy",
                     "title": record["title"], "body": record["body"], "tags": list(record["tags"]),
                     "photo": record["photo"], "photoUrl": record["photo_url"], "preview": "", "removePhoto": False}
         # 新日記:從 Journal 分頁開的用那天,其他地方開的用今天
@@ -188,9 +184,9 @@ def search_results(c, p=None):
     query = c.search.strip().lower()
     if not query:
         return ""
-    moods = c.t("moods")
+    names = c.t("moods")
     hits = [j for j in c.data["journals"]
-            if query in " ".join([j["title"], j["body"], " ".join(j["tags"]), moods.get(j["mood"], "")]).lower()]
+            if query in " ".join([j["title"], j["body"], " ".join(j["tags"]), names.get(j["mood"], j["mood"])]).lower()]
     if not hits:
         return f'<p class="empty-msg">{esc(c.t("no_results"))}</p>'
     left = len(hits) - c.search_limit

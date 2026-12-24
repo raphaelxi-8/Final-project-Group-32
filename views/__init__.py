@@ -136,6 +136,8 @@ def shell():
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4f1fc">
   <title>Trackly</title>
+  <link rel="icon" type="image/png" href="{IMG}app-icon.png">
+  <link rel="apple-touch-icon" href="{IMG}app-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preload" as="style" href="{fonts}" onload="this.onload=null;this.rel='stylesheet'">
@@ -145,7 +147,7 @@ def shell():
 <body>
   <div id="app">
     <div id="scroller">
-      <header class="brand-header"><img src="{IMG}brand-header.png" alt="Trackly — Small steps, big growth."></header>
+      <header class="brand-header" role="img" aria-label="Trackly"></header>
       <main id="view" data-strings="{esc(json.dumps(client_strings(t)))}"></main>
     </div>
     <nav class="tabs" id="tabs">{tabs}</nav>

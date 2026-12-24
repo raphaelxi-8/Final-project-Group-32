@@ -260,7 +260,8 @@ def test_journal_without_photo(client):
 
 
 @pytest.mark.parametrize("bad, message", [
-    ({"mood": "😊"}, "Please choose a mood"),
+    ({"mood": ""}, "Please choose a mood"),
+    ({"mood": "great"}, "Please use just one emoji"),
     ({"tags": "Study"}, "Tags must be a list"),
     ({"tags": ["a", "b", "c", "d", "e", "f"]}, "Too many tags (max 5)"),
     ({"tags": ["x" * 21]}, "Tag is too long (max 20 characters)"),
@@ -339,7 +340,9 @@ def test_mood(client):
     assert client.get("/api/data?day=2026-11-18").get_json()["mood"] == "calm"
     assert client.get("/api/data?day=2026-11-17").get_json()["mood"] == ""   # not chosen yet
     r = client.post("/api/mood", json={"date": "2026-11-18", "mood": "😄"})
-    assert r.status_code == 400 and r.get_json()["error"] == "Please choose a mood"
+    assert r.get_json() == {"mood": "😄"}                                   # any one emoji works too
+    r = client.post("/api/mood", json={"date": "2026-11-18", "mood": "😄😄"})
+    assert r.status_code == 400 and r.get_json()["error"] == "Please use just one emoji"
 
 
 def test_settings_partial_update(client):

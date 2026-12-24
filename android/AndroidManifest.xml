@@ -13,7 +13,7 @@
              Don't restart the screen when the phone changes dark mode, font size, language or
              split screen (a half-filled form would be lost). The first four are Briefcase's own. -->
         <activity android:name="org.beeware.android.MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|density|locale|layoutDirection|keyboard|navigation"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|density|locale|layoutDirection|keyboard|navigation|mcc|mnc"
             tools:replace="android:configChanges" />
         <receiver android:name="trackly.alarms.AlarmReceiver" android:exported="true">
             <intent-filter>

@@ -7,6 +7,8 @@ set of lines, which line and which picture."""
 
 import random
 
+import moods
+
 from .ui import IMG
 
 # 連續點幾下熊貓會有更大的反應:第一個數字起 = 中等反應(泡泡說一句 mid),
@@ -31,8 +33,9 @@ GENTLE_MOODS = ("tired", "sad")
 
 
 def _mood(c):
-    """今天的心情;不認得的值當作沒選 / Today's mood; anything unknown counts as none."""
-    return c.mood if c.mood in REACT else ""
+    """今天的心情(自選的 emoji → 最接近的內建心情);不認得的當作沒選
+    Today's mood (a picked emoji → the closest built-in mood); anything unknown counts as none."""
+    return moods.feeling(c.mood)
 
 
 def pet_config(c):

@@ -10,7 +10,7 @@ author_email = "group32@example.com"
 
 [tool.briefcase.app.trackly]
 formal_name = "Trackly"
-# App icon: icons/trackly-{square,round,adaptive}-<size>.png (the panda from static/img/panda-leaves.png)
+# App icon: icons/trackly-{square,round,adaptive}-<size>.png (the panda with a book; same picture as static/img/app-icon.png)
 icon = "icons/trackly"
 description = "Small steps, big growth. To-do list, expenses and journal in one app."
 long_description = """Trackly combines a check list, an expense tracker and a journal.
@@ -21,6 +21,7 @@ sources = [
     "app.py",
     "db.py",
     "categories.py",
+    "moods.py",
     "i18n.py",
     "views",
     "static",
@@ -54,7 +55,7 @@ requires = [
     "toga-android~=0.5.0",
 ]
 base_theme = "Theme.MaterialComponents.Light.NoActionBar"
-splash_background_color = "#F4F3FF"     # 跟 icon 的淡紫色背景一樣
+splash_background_color = "#DFD3FA"     # 跟 icon 的淡紫色背景一樣
 build_gradle_dependencies = [
     "com.google.android.material:material:1.13.0",
     "androidx.webkit:webkit:1.15.0",       # WebView 需要

@@ -3,7 +3,8 @@
 1. 選照片:網頁裡的 <input type="file">(日記照片、頭像)在 Android WebView 裡
    預設按了沒反應,要由 App 打開系統的選擇器,再把選到的檔案交回網頁。
 2. 返回鍵:按手機的返回鍵時,按畫面上的「‹」返回;已經在分頁首頁就把 App 縮到背景。
-3. 全螢幕:藏起狀態列與導覽列,畫面延伸到鏡頭挖孔旁,不留白邊。
+3. 全螢幕:藏起狀態列與導覽列,畫面延伸到鏡頭挖孔旁,不留白邊;
+   再把挖孔的高度告訴網頁,標題才不會被鏡頭擋住。
 
 WebChromeClient 是 Java 的類別,要用 static_proxy 繼承;
 所以 pyproject.toml 的 build_gradle_extra_content 要列出 "trackly.android"。
@@ -16,7 +17,8 @@ Android only: adds a few things Toga's WebView doesn't do by itself.
 2. Back key: the phone's back key taps the on-screen "‹"; on a tab's main page it sends
    the app to the background instead.
 3. Full screen: hide the status bar and navigation bar and stretch the app next to the
-   camera cutout, with no white strips.
+   camera cutout, with no white strips; then tell the page how tall the cutout is, so the
+   camera doesn't cover any text.
 
 This file talks to Android's Java classes through Chaquopy (the "java" module):
 - static_proxy(JavaClass)  = a Python class that *extends* a Java class. Chaquopy has to
@@ -30,7 +32,7 @@ from android.os import Build
 from android.view import KeyEvent, View, ViewGroup, WindowManager
 from android.webkit import ValueCallback, WebChromeClient, WebView
 from androidx.core.view import OnApplyWindowInsetsListener, ViewCompat
-from java import Override, cast, dynamic_proxy, jboolean, static_proxy
+from java import Override, cast, dynamic_proxy, jboolean, jint, jvoid, static_proxy
 from java.lang import Runnable
 
 
@@ -60,6 +62,13 @@ class PhotoPicker(static_proxy(WebChromeClient)):
             callback.onReceiveValue(None)
         return True
 
+    @Override(jvoid, [WebView, jint])
+    def onProgressChanged(self, webview, progress):
+        """網頁載入完成:挖孔高度可能在這之前就量好了,再說一次
+        The page finished loading: the cutout may have been measured before that, so tell it again."""
+        if progress == 100:
+            tell_cutout(self.app)
+
 
 class BackKey(dynamic_proxy(View.OnKeyListener)):
     """返回鍵 → 點畫面上的「‹」;沒有的話(在分頁首頁)把 App 縮到背景
@@ -68,7 +77,9 @@ class BackKey(dynamic_proxy(View.OnKeyListener)):
 
     # 有返回按鈕就點它並回傳 true(這段是在網頁裡執行的 JavaScript)
     # If there's a back button, click it and return true (this is JavaScript run inside the page)
-    PRESS_BACK = ("(function(){var b=document.querySelector('#view [data-act=back]');"
+    # 教學中:先按卡片上的「返回」/ during the tutorial: the card's Back button comes first
+    PRESS_BACK = ("(function(){var b=document.querySelector('#tutorial:not([hidden]) [data-tut=back]')"
+                  "||document.querySelector('#view [data-act=back]');"
                   "if(b){b.click();return true}return false})()")
 
     def __init__(self, app, native_webview):
@@ -98,30 +109,52 @@ class AfterBack(dynamic_proxy(ValueCallback)):
             self.app._impl.native.moveTaskToBack(True)
 
 
+def tell_cutout(app):
+    """把鏡頭挖孔的高度告訴網頁(CSS 變數 --cutout)。很多 Android 的 WebView 不會自己說,
+    env(safe-area-inset-top) 一直是 0,最上面的字就會被鏡頭擋住。
+    Tell the page how tall the camera cutout is (the CSS variable --cutout). Many Android WebViews
+    don't: env(safe-area-inset-top) stays 0 there and the camera would cover the top line."""
+    try:
+        app.cutout_page.evaluateJavascript(
+            f"document.documentElement.style.setProperty('--cutout', '{app.cutout_top:.1f}px')", None)
+    except Exception as e:                       # 只是留白,失敗也不要當掉 / only spacing, so never crash over it
+        print(f"Trackly: can't tell the page about the cutout: {e}")
+
+
 class NoMargins(dynamic_proxy(OnApplyWindowInsetsListener)):
     """Briefcase 的 MainActivity 會把畫面往內縮「狀態列 + 鏡頭挖孔」那麼多;
     狀態列藏起來後,挖孔那一截還在,就變成上面一條白邊。全螢幕時一律不留邊。
     Briefcase's MainActivity shrinks the screen by "status bar + camera cutout" (insets).
     With the status bar hidden the cutout part is still there and shows as a white strip
-    at the top, so in full screen we always set the margins to zero."""
+    at the top, so in full screen we always set the margins to zero.
+    挖孔的高度改由 tell_cutout 交給網頁 / the cutout's height goes to the page instead (tell_cutout)."""
+
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
 
     def onApplyWindowInsets(self, view, insets):
         params = cast(ViewGroup.MarginLayoutParams, view.getLayoutParams())
         params.setMargins(0, 0, 0, 0)
         view.setLayoutParams(params)
+        cutout = insets.getDisplayCutout()       # 沒有挖孔(或手機橫放)就是 None 或 0 / None or 0 without one (or in landscape)
+        # 手機的像素 ÷ density = 網頁的 px / phone pixels ÷ density = the page's px
+        density = view.getResources().getDisplayMetrics().density
+        self.app.cutout_top = cutout.getSafeInsetTop() / density if cutout else 0.0
+        tell_cutout(self.app)
         return insets
 
 
 def fill_screen(app, activity):
-    """讓 App 的畫面延伸到鏡頭挖孔旁邊,並拿掉 Briefcase 留的邊(網頁的 safe-area 會自己避開鏡頭)
+    """讓 App 的畫面延伸到鏡頭挖孔旁邊,並拿掉 Briefcase 留的邊(網頁用 --safe-top 避開鏡頭)
     Stretch the app next to the camera cutout and remove Briefcase's margins (the page's
-    CSS safe-area keeps content clear of the camera)."""
+    --safe-top keeps content clear of the camera)."""
     window = activity.getWindow()
     if Build.VERSION.SDK_INT >= 28:              # Android 9 以上才有挖孔設定 / cutout setting exists from Android 9
         attrs = window.getAttributes()
         attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         window.setAttributes(attrs)
-    app.no_margins = NoMargins()                 # 留一個參照,避免被回收 / keep a reference so it isn't garbage-collected
+    app.no_margins = NoMargins(app)               # 留一個參照,避免被回收 / keep a reference so it isn't garbage-collected
     # 畫面容器(android:id/content)被 Briefcase 往下推了一個狀態列高;它旁邊那條純 View 是狀態列底色
     # Briefcase pushes the content container (android:id/content) down by the status bar
     # height; the plain View next to it is the status bar's background colour, so hide it
@@ -192,6 +225,7 @@ def setup(app, webview):
     settings.setUseWideViewPort(True)
     settings.setLoadWithOverviewMode(True)
     settings.setTextZoom(100)
+    app.cutout_page, app.cutout_top = native, 0.0
     fullscreen(app, app._impl.native)
     app.photo_picker = PhotoPicker(app)          # 留一個參照,避免被回收 / keep a reference so it isn't garbage-collected
     native.setWebChromeClient(app.photo_picker)

@@ -99,7 +99,5 @@
     getSettings: () => request("GET", "/api/settings"),
     setSettings: (s) => request("PUT", "/api/settings", s),
     resetAll: () => request("POST", "/api/reset", { confirm: true }),
-
-    MOODS: ["happy", "calm", "tired", "sad"],
   };
 })();

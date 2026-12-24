@@ -1,10 +1,8 @@
 """Home 分頁。
 Home tab."""
 
-import db
-
-from .ui import (IMG, NARROW, cat_parts, check_box, dollars, donut, esc, fluid, fmt_date, money_fit, period_label,
-    pressed, screen)
+from .ui import (IMG, NARROW, cat_parts, check_box, dollars, donut, esc, fluid, fmt_date, money_fit, mood_buttons,
+    period_label, screen)
 
 # Expense 小卡在最窄畫面(NARROW)時的寬度(px):(畫面 - 左右邊距 36 - 兩張卡中間 13) / 2 - 卡片邊框與內距 20
 # The Expense mini card's inner width on the narrowest screen (px):
@@ -18,12 +16,6 @@ def home(c, p):
     """Home 分頁:日期、今日心情、日記照片、今天的任務、花費小卡
     Home tab: date, today's mood, journal photo, today's tasks, spending card."""
     t, data, day = c.t, c.data, c.day
-    # 四個心情按鈕 / the four mood buttons
-    moods = "".join(
-        f'<button class="mood-btn" data-act="mood" data-arg="{m}" aria-pressed="{pressed(c.mood == m)}" '
-        f'aria-label="{esc(t("moods")[m])}"><img class="ico" src="{IMG}mood-{m}.svg" alt=""></button>'
-        for m in db.MOODS)
-
     # 照片卡片:今天的日記;今天沒有就用最新的一篇
     # Photo card: today's journal entry; if there's none today, the newest one
     journal = next((j for j in data["journals"] if j["date"] == day), None) or \
@@ -86,11 +78,11 @@ def home(c, p):
     center = (f'<b style="font:700 {mid.px}px var(--font)">{mid.text}</b>'
               f'<small style="font-size:8px;color:var(--muted)">{esc(t("total"))}</small>')
 
-    return f"""<div class="screen tight">
+    return f"""<div class="screen tight home">
       <section class="card home-card">
         <button class="date-pill" data-act="openCalendar" data-arg="journal">
           <img class="ico" src="{IMG}icon-calendar.svg" alt="">{fmt_date(day)}&nbsp;&nbsp;&nbsp;{c.wd(day)}</button>
-        <div class="mood-row"><span class="label"><img class="ico" src="{IMG}icon-mood.svg" alt="">{esc(t("today_mood"))}</span>{moods}</div>
+        <div class="mood-row"><span class="label">{esc(t("today_mood"))}</span>{mood_buttons(c, c.mood, "mood", "home")}</div>
         <div class="photo-card" role="link" tabindex="0" {photo_act}>{photo}{change}</div>
       </section>
       <div class="home-grid">

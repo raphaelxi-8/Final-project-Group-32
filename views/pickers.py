@@ -6,6 +6,7 @@ import calendar
 from datetime import date
 
 import categories as cats
+import moods
 
 from .ui import esc, fmt_date, month_name, pressed, screen, title_row
 
@@ -44,6 +45,30 @@ def pick(c, p):
     return (f'<div class="screen">{title_row(c.t(title), c.t.lang == "zh")}'
             f'<p class="note" style="margin-top:28px">{esc(c.t("pick_one"))}</p>'
             f'<div class="options">{items}{add}</div></div>')
+
+
+# 從日記表單打開就亮 Journal,從首頁打開就亮 Home / lights up Journal from the journal form, Home from Home
+@screen("moodPick", tab=lambda p: "journal" if p.get("kind") == "journal" else "home")
+def mood_pick(c, p):
+    """更多心情:四組 emoji,或自己用鍵盤打一個。typed = app.js 請 Python 檢查的 emoji(不行就 ValueError)
+    More moods: four groups of emojis, or type your own with the keyboard.
+    typed = an emoji app.js wants Python to check (ValueError if it can't be used)."""
+    if p.get("typed") is not None:
+        moods.check(p["typed"])
+    t = c.t
+    current = c.draft.get("mood") if p.get("kind") == "journal" else c.mood
+    # 自己打的 emoji(不在下面的清單裡)先填進輸入框 / an emoji typed earlier (not on the list) is filled in
+    listed = [e for emojis in moods.GROUPS.values() for e in emojis]
+    own = current if current and current not in listed and current not in moods.BASE else ""
+    groups = "".join(
+        f'<h2 class="mood-group">{esc(t("mood_groups")[name])}</h2><div class="mood-grid">' + "".join(
+            f'<button data-act="setMood" data-arg="{e}" aria-pressed="{pressed(e == current)}">{e}</button>'
+            for e in emojis) + "</div>" for name, emojis in moods.GROUPS.items())
+    return f"""<div class="screen">{title_row(t("more_moods"), t.lang == "zh")}
+      <label class="field-label" for="mood-input">{esc(t("mood_own"))}</label>
+      <div class="tag-custom" style="margin-top:0"><input class="box" id="mood-input" maxlength="{moods.MAX_CHARS}" autocomplete="off"
+        value="{esc(own)}" placeholder="{esc(t("mood_own_ph"))}"><button data-act="typedMood">{esc(t("mood_use"))}</button></div>
+      {groups}</div>"""
 
 
 @screen("calendar")

@@ -37,7 +37,6 @@
   //   dirty:  表單有沒有改過(離開時要不要問)/ was the form changed (ask before leaving?)
   //   shown:  畫面上現在顯示的是堆疊裡的哪一個 / which stack entry is on the page right now
   //   tut:    教學在第幾步,null = 沒在教學 / tutorial step, null = no tutorial
-  //   tutIn:  教學這一步打開的畫面裡(要點 ‹ 回來)/ inside the screen this tutorial step opened (tap ‹ to come back)
   const state = {
     stack: [{ name: "home", params: {} }],
     ui: {
@@ -48,7 +47,7 @@
       cal: { month: today.slice(0, 7), sel: today },
     },
     draft: null, file: null, dirty: false, shown: null,
-    tut: null, tutIn: false, lastScreen: null,
+    tut: null, lastScreen: null,
     // Python 放在 #view 上的提示文字,離線時也有正確的語言 / texts Python put on #view, so the language is right even offline
     strings: { ...FALLBACK, ...JSON.parse(view.dataset.strings || "{}") },
     // panda:Python 給的摸熊貓設定(心情、幾下有反應、說的話)
@@ -160,8 +159,8 @@
     view.innerHTML = `<div class="screen state offline"><img class="panda" src="/static/img/panda-small.png" alt="">
       <h2>${esc(s[key + "_error"])}</h2><p>${esc(s[key === "conn" ? "conn_hint" : "server_error_hint"])}</p>
       <button class="btn primary center" data-act="retry">↻</button></div>`;
-    // 教學卡片移到上面,小螢幕也不會蓋住 ↻ / the tutorial card moves to the top, so it can't cover ↻ on a small screen
-    $("#tutorial").classList.add("top");
+    // 教學中先收起卡片,只留 ↻;連上後會再出現 / during the tour the card is put away, leaving ↻; it returns once connected
+    $("#tutorial").hidden = true;
     placed(top());
   }
 
@@ -381,6 +380,19 @@
 
     // home
     mood: (m) => once("mood", () => act("/ui/mood", { date: ui.day, mood: m })),
+    // 「＋」:更多心情(kind = "home" / "journal");教學中不打開,算點過這一步
+    // "＋": more moods (kind = "home" / "journal"); during the tour it doesn't open, it just counts as the tap
+    moreMoods: (kind) => { if (state.tut === null) return go("moodPick", { kind }); },
+    // 選了一個 emoji:首頁 → 存成今天的心情;日記 → 請 Python 檢查後放進草稿。然後回到原本的畫面
+    // An emoji was picked: from Home it's saved as today's mood; from the journal form Python checks
+    // it and it goes into the draft. Then back to the screen it was opened from
+    setMood: (m) => once("setMoodNow", async () => {
+      const at = top(), toDraft = at.params.kind === "journal";
+      await save(() => (toDraft ? renderOn("moodPick", { ...at.params, typed: m }) : post("/ui/mood", { date: ui.day, mood: m })));
+      if (toDraft && top() === at) { state.draft.mood = m; state.dirty = true; }
+      return leave(at);
+    }),
+    typedMood: () => { const m = $("#mood-input").value.trim(); if (m) return ACTIONS.setMood(m); },
     // 每點一次換下一個:日 → 週 → 月 → 年 → 日 / each tap moves on: day → week → month → year → day
     homePeriod: () => {
       const order = ["day", "week", "month", "year"];
@@ -588,9 +600,8 @@
     // 已經要換到別的畫面,只是還沒畫好:舊畫面上的點擊不算(例如連點兩下 ‹)
     // Already on the way to another screen that isn't drawn yet: taps on the old one don't count (e.g. a double tap on ‹)
     if (!fn || state.shown !== top()) return;
-    // 教學中點的是發光的目標:等它做完,再算這一步做完了
-    // During the tutorial a tap on the glowing target counts as doing the step, once its action finishes
-    if (state.tut !== null && el.closest(".tut-ring")) return tutAction(name, () => fn(el.dataset.arg));
+    // 教學中點亮著的按鈕(選心情):做完就到下一步 / during the tour, a lit button (picking a mood): do it, then the next step
+    if (state.tut !== null && el.closest(".tut-ring")) return tutDo(async (i) => { await fn(el.dataset.arg); await tutNext(i); });
     tryTo(() => fn(el.dataset.arg));
   });
   // 在輸入框按 Enter = 按旁邊的按鈕 / Enter in an input = press the button next to it
@@ -786,156 +797,104 @@
   }
 
   // ---------- 新手教學 / tutorial ----------
-  // 教學 8 步:畫面變暗、目標發光;只有目標和教學卡片能點。點目標會真的做那件事,並算這一步做完。
-  // 每一步的畫面和目標由 Python 決定(views/onboarding.py 的 TUTORIAL,放在 #tutorial 的 data-steps)。
-  //   done = "tap":點目標就到下一步
-  //   done = "open":目標打開另一個畫面 → 同一步的「裡面」階段,目標換成左上角的 ‹,點了回來 = 下一步
-  // The 8 tutorial steps: the screen dims and the target glows; only the target and the card can
-  // be tapped. Tapping the target really does its thing and counts as doing the step.
-  // Python decides each step's screen and target (TUTORIAL in views/onboarding.py, on #tutorial's data-steps).
-  //   done = "tap": tapping the target moves on
-  //   done = "open": the target opens another screen → the same step's "inside" phase, whose target
-  //                  is the ‹ at the top left; tapping it comes back = next step
+  // 像一般 App 的導覽:一次只亮一個地方(.tut-ring),小卡片指著它。每一步由 Python 決定
+  // (views/onboarding.py 的 TUTORIAL,放在 #tutorial 的 data-steps)。
+  // Works like the tour in any other app: one thing lights up at a time (.tut-ring) and a small card
+  // points at it. Python decides the steps (TUTORIAL in views/onboarding.py, on #tutorial's data-steps).
   const TUT = JSON.parse($("#tutorial").dataset.steps);
-  const BACK = "[data-act=back]";
-  // busy = 正在換步驟(這時不理會再點一次,才不會跳兩步)
-  // busy = a step change is in progress (taps are ignored meanwhile, so a double tap can't skip a step)
+  // 換步驟時不理會再點一次,才不會跳兩步;失敗(例如離線)就留在這一步並說一聲
+  // Taps during a step change are ignored, so a double tap can't skip a step; on failure (e.g. offline) stay and say so
   let tutBusy = false;
-  // 切到第 i 步的畫面(setRoot 會關掉打開的表單,不存)/ go to step i's screen (setRoot closes an open form, unsaved)
-  function openStep(i) {
-    setRoot(TUT[i].screen);
-    return render();
+  async function tutDo(fn) {
+    if (tutBusy || state.tut === null) return;
+    tutBusy = true;
+    try { await fn(state.tut); } catch (e) { await report(e).catch(() => {}); } finally { tutBusy = false; }
   }
-  // 到第 i 步;畫不出來(離線)就退回原本那一步,卡片和步驟才不會對不上(↻ 會重開那一步)
-  // Go to step i; if it can't be drawn (offline), fall back to the step we were on so the card
-  // and the step stay in sync (↻ then reopens that step)
-  async function tutGo(i, inside = false) {
-    const was = [state.tut, state.tutIn];
-    state.tut = i; state.tutIn = inside;
+  // 到第 i 步;畫不出來就退回原本那一步(↻ 會重開它)/ go to step i; if it can't be drawn, stay on the old one (↻ reopens it)
+  async function tutGo(i) {
+    const was = state.tut;
+    state.tut = i;
+    setRoot(TUT[i].screen);
     let r;
-    try { r = await openStep(i); } catch (e) { showOffline(e); }
-    if (r === undefined) [state.tut, state.tutIn] = was;
+    try { r = await render(); } catch (e) { showOffline(e); }
+    if (r === undefined) state.tut = was;
     return r;
   }
-  // 離線畫面的 ↻(教學中):重開目前這一步的開頭 / the offline screen's ↻ during the tour: reopen the current step's start
-  async function tutRetry() {
-    if (tutBusy) return;
-    tutBusy = true;
-    try { await tutGo(state.tut); } finally { tutBusy = false; }
-  }
-  // 點了目標的按鈕:等它做完再往下走 / the target's button was tapped: wait for it, then move on
-  async function tutAction(name, run) {
-    if (tutBusy) return;
-    tutBusy = true;
-    const i = state.tut, inside = state.tutIn;
-    try {
-      // 在打開的畫面裡點 ‹:直接到下一步(換畫面時表單就關掉了,什麼都不存)
-      // ‹ inside the opened screen: go straight to the next step (switching screens closes the form, nothing saved)
-      if (inside && name === "back") return await tutNext(i);
-      await run();
-      // 「打開」的步驟:畫好新畫面時 showTutorial 已經換成「裡面」階段,這裡不用再做什麼
-      // An "open" step: showTutorial already switched to the inside phase when the new screen was drawn
-      if (state.tut !== i || TUT[i].done === "open") return;
-      await tutNext(i);
-    } catch (e) {
-      // 失敗(例如離線)就留在這一步,並說一聲 / on failure (e.g. offline) stay on this step and say so
-      await report(e).catch(() => {});
-    } finally {
-      tutBusy = false;
-    }
-  }
-  // 點了沒有按鈕的目標(例如進度卡)/ a target without a button was tapped (e.g. the progress card)
-  async function tutPlainTap() {
-    if (tutBusy) return;
-    tutBusy = true;
-    try { await tutNext(state.tut); } finally { tutBusy = false; }
-  }
-  // 第 i 步做完:下一步,或最後一步做完就結束 / step i done: the next step, or the end after the last one
   const tutNext = (i) => (i < TUT.length - 1 ? tutGo(i + 1) : endTutorial(true));
+  const tutRetry = () => tutDo(tutGo);
 
-  // 把目標框起來,並顯示教學卡片 / mark the target and show the tutorial card
+  // 把目標亮起來,並顯示卡片(每次畫好畫面都會呼叫)/ light up the target and show the card (called after every redraw)
+  const clearRing = () => document.querySelectorAll(".tut-ring").forEach((el) => el.classList.remove("tut-ring"));
   async function showTutorial() {
-    const box = $("#tutorial");
-    document.documentElement.classList.toggle("touring", state.tut !== null);
-    view.querySelectorAll(".tut-ring").forEach((el) => el.classList.remove("tut-ring"));
-    if (state.tut === null) { box.hidden = true; return; }
-    const i = state.tut, step = TUT[i];
-    // 「裡面」階段:目標是打開的畫面的 ‹;一般階段:這一步畫面上的目標
-    // Inside phase: the target is the opened screen's ‹; otherwise the step's target on its screen
-    // 「打開」的那一步已經在打開的畫面上 → 就是「裡面」階段 / an "open" step already on the opened screen → inside phase
-    if (!state.tutIn && step.done === "open" && state.stack.length > 1) state.tutIn = true;
-    let target = null;
-    if (state.tutIn) target = top().name !== step.screen ? $(BACK, view) : null;
-    else if (top().name === step.screen && state.stack.length === 1) target = $(step.target, view);
-    if (target) { target.classList.add("tut-ring"); target.scrollIntoView({ block: "center", behavior: "smooth" }); }
-    const html = (await renderOn("tutorial", { step: i, phase: state.tutIn ? "inside" : "tap" })).html;
+    const box = $("#tutorial"), i = state.tut;
+    document.documentElement.classList.toggle("touring", i !== null);
+    clearRing();
+    if (i === null) { box.hidden = true; return; }
+    const target = $(TUT[i].target);
+    if (target) {
+      target.classList.add("tut-ring");
+      if (view.contains(target)) target.scrollIntoView({ block: "center" });
+      // 亮框的圓角跟著目標 / the lit frame follows the target's own rounded corners
+      spot.style.borderRadius = Math.max(parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0, 12) + 4 + "px";
+    }
+    const { html } = await renderOn("tutorial", { step: i });
     // 等回覆時教學可能已經換步或結束 / the tour may have moved on or ended while we waited
     if (state.tut !== i) return;
     box.innerHTML = html;
     box.hidden = false;
+    // 用鍵盤的人:游標直接到「下一步」或亮著的分頁 / keyboard users: focus lands on Next, or on the lit tab
+    (box.querySelector("[data-tut=next]") || target || box).focus({ preventScroll: true });
     followSpot();
   }
 
-  // 教學中:不是點在目標或教學卡片上的點擊一律擋掉(capture = 比其他處理先收到);
-  // 這也擋住程式送出的點擊,例如 Android 返回鍵按 ‹(只有 ‹ 是目標時才有用)
-  // During the tutorial: block every click that isn't on the target or the card (capture = we get
-  // it before any other handler); this also blocks scripted clicks such as the Android back key
-  // pressing ‹ (which then only works when ‹ is the target).
-  // 離線畫面的 ↻ 一定能點,才救得回來 / the offline screen's ↻ always works, so the tour can recover
+  // 教學中其他地方都不能點(capture = 比其他處理先收到)。點亮著的地方 = 下一步;
+  // 只有 live 的步驟(選心情)按鈕才真的執行,交給一般的點擊處理。離線畫面的 ↻ 一定能點
+  // During the tour nothing else can be tapped (capture = we get the click first). Tapping the lit thing
+  // = next step; only on a live step (picking a mood) do its buttons really run, in the normal click
+  // handler. The offline screen's ↻ always works
   document.addEventListener("click", (ev) => {
     if (state.tut === null) return;
     const t = ev.target.closest ? ev.target : ev.target.parentElement;
     if (!t || t.closest("#tutorial, #modal-root, [data-act=retry]")) return;
-    const ring = t.closest(".tut-ring");
-    if (ring && !tutBusy) {
-      // 目標自己有按鈕 → 交給一般的點擊處理(上面的 tutAction)
-      // The target has buttons → leave it to the normal click handler (tutAction above)
-      if (ring.matches("[data-act]") || $("[data-act]", ring)) return;
-      tutPlainTap();
-    }
+    const ring = t.closest(".tut-ring"), live = TUT[state.tut].live;
+    if (ring && live && !tutBusy && t.closest("[data-act]")) return;
     ev.preventDefault();
     ev.stopPropagation();
+    if (ring && !live) tutDo(tutNext);
   }, true);
 
-  // ---- 聚光燈:其他地方變暗,目標發光 / spotlight: the rest goes dark, the target glows ----
-  // 教學中 html 有 .touring,CSS 讓 App 只剩目標(.tut-ring)和教學卡片能點
-  // While touring, <html> has .touring and CSS leaves only the target (.tut-ring) and the card tappable
+  // ---- 聚光燈和卡片的位置 / where the spotlight and the card go ----
+  // 每一格畫面都對齊目標(捲動、重畫、轉向後也跟得上)/ lined up every frame (keeps up with scrolling, redraws, rotation)
   const spot = $("#tut-spot");
-  // 每一格畫面都把聚光燈對齊目標(捲動、重畫後也跟得上)
-  // Every frame, line the spotlight up with its target (keeps up with scrolling and redraws)
   let spotLoop = 0;
   function followSpot() {
     cancelAnimationFrame(spotLoop);
     const tick = () => {
-      if (state.tut === null) { spot.hidden = true; return; }
-      const el = $(".tut-ring", view), card = $("#tutorial");
-      if (!el) {
-        spot.hidden = true;
-      } else {
-        // #app 有 transform,所以 fixed 是相對 #app 的框 / #app has a transform, so "fixed" is relative to its frame
-        const r = el.getBoundingClientRect(), app = $("#app").getBoundingClientRect(), pad = 6;
-        const top = r.top - app.top;
-        Object.assign(spot.style, {
-          left: r.left - app.left - pad + "px", top: top - pad + "px",
-          width: r.width + pad * 2 + "px", height: r.height + pad * 2 + "px",
-        });
-        spot.hidden = false;
-        // 卡片放在放得下、空間比較大的那一邊(下面要扣掉分頁列),才不會擋住目標
-        // The card goes on a side where it fits, the roomier one (minus the tab bar below), so it doesn't cover the target
-        const tabsTop = $("#tabs").getBoundingClientRect().top;
-        const below = tabsTop - r.bottom, above = r.top - app.top;
-        const room = card.offsetHeight + 14 + pad, onTop = above >= room && (below < room || above > below);
-        card.classList.toggle("top", onTop);
-        // 教學中不能自己捲,所以目標跑到分頁列下面或 App 上緣外面時,只捲需要的距離把它拉回來
-        // (兩邊都放不下時,卡片放下面,也要捲到卡片蓋不到目標)
-        // The user can't scroll during the tour, so when the target is below the tab bar or above the
-        // app's top edge, scroll just the needed amount to bring it back (and when the card fits neither
-        // side it sits below, so also scroll until the card no longer covers the target)
-        const floor = onTop ? tabsTop : Math.min(tabsTop, card.getBoundingClientRect().top);
-        const under = r.bottom + pad - floor, over = app.top - (r.top - pad);
-        const sc = $("#scroller");
-        if (over > 0) sc.scrollTop -= over;
-        else if (under > 0) sc.scrollTop += Math.min(under, -over);
+      const el = $(".tut-ring"), card = $("#tutorial"), tabs = $("#tabs");
+      if (state.tut === null || !el || card.hidden) { spot.hidden = true; return; }
+      // #app 有 transform,所以 fixed 是相對 #app 的框 / #app has a transform, so "fixed" is relative to its frame
+      const app = $("#app").getBoundingClientRect(), r = el.getBoundingClientRect(), pad = 5, gap = 14;
+      const left = r.left - app.left, top = r.top - app.top, bottom = r.bottom - app.top;
+      Object.assign(spot.style, { left: left - pad + "px", top: top - pad + "px",
+        width: r.width + pad * 2 + "px", height: r.height + pad * 2 + "px" });
+      spot.hidden = false;
+      // 卡片放在目標下面;放不下就放上面。左右盡量對齊目標,但不超出畫面;箭頭指著目標的中間
+      // The card goes under the target, or above it if there's no room. It lines up with the target as far
+      // as the screen's edges allow, and its arrow points at the target's middle
+      const w = card.offsetWidth, h = card.offsetHeight, mid = left + r.width / 2;
+      const head = $(".brand-header").getBoundingClientRect().bottom - app.top, tabsTop = tabs.getBoundingClientRect().top - app.top;
+      const up = tabs.contains(el) || bottom + pad + gap + h > tabsTop - 8;
+      // 手機橫放時上下都放不下:寧可蓋到一點,也要整張卡片都看得到
+      // With the phone on its side neither spot is tall enough: overlap a little, but keep the whole card visible
+      const y = Math.max(Math.min(up ? top - pad - gap - h : bottom + pad + gap, app.height - h - 8), 8);
+      const x = Math.min(Math.max(mid - w / 2, 14), app.width - w - 14);
+      Object.assign(card.style, { left: x + "px", top: y + "px" });
+      card.style.setProperty("--arrow", mid - x + "px");
+      card.classList.toggle("up", up);
+      // 目標躲在標題圖或分頁列後面就捲回來 / scroll the target back if it hides behind the banner or the tab bar
+      if (view.contains(el)) {
+        if (top - pad < head) scroller.scrollTop -= head - top + pad;
+        else if (bottom + pad > tabsTop) scroller.scrollTop += bottom + pad - tabsTop;
       }
       spotLoop = requestAnimationFrame(tick);
     };
@@ -944,32 +903,22 @@
 
   // 結束教學(completed = 做完 / 略過),記住已經看過 / end the tutorial (completed or skipped) and remember it
   async function endTutorial(completed) {
-    state.tut = null; state.tutIn = false;
+    state.tut = null;
     spot.hidden = true;
     document.documentElement.classList.remove("touring");
-    document.querySelectorAll(".tut-ring").forEach((el) => el.classList.remove("tut-ring"));
+    clearRing();
     $("#tutorial").hidden = true;
-    await API.setSettings({ tutorial_done: true }).catch(() => {});
+    rememberTour();
     setRoot(completed ? "tutorialDone" : "home");
     return render();
   }
-  // 教學卡片上的按鈕:返回 / 略過 / 繼續(換步驟中不理會)
-  // 返回:「裡面」階段 → 同一步的開頭;否則 → 上一步(第一步 → 結束)。繼續:兩個階段都到下一步
-  // Buttons on the card: back / skip / next (ignored while a step change is in progress).
-  // Back: inside phase → the start of the same step; otherwise → the previous step (first step → end).
-  // Next: from either phase → the next step
-  $("#tutorial").addEventListener("click", async (ev) => {
+  // 在背景記住,不讓使用者等;離線就過幾秒再試 / saved in the background so nobody waits; when offline, try again a few seconds later
+  const rememberTour = () => API.setSettings({ tutorial_done: true }).catch(() => setTimeout(rememberTour, 5000));
+  // 卡片上的按鈕 / the card's buttons
+  $("#tutorial").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-tut]");
-    if (!b || tutBusy || state.tut === null) return;
-    const i = state.tut, act = b.dataset.tut;
-    tutBusy = true;
-    try {
-      if (act === "back") await (state.tutIn ? tutGo(i) : i > 0 ? tutGo(i - 1) : endTutorial(false));
-      if (act === "skip") await endTutorial(false);
-      if (act === "next") await tutNext(i);
-    } finally {
-      tutBusy = false;
-    }
+    if (!b) return;
+    tutDo({ back: (i) => tutGo(Math.max(i - 1, 0)), skip: () => endTutorial(false), next: tutNext }[b.dataset.tut]);
   });
 
   // ---------- 開始 / start ----------

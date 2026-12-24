@@ -1,5 +1,6 @@
-"""新手教學:步驟表、卡片的兩個階段、外框裡給 app.js 的步驟 JSON。
-Tests for the tutorial: the step list, the card's two phases, and the steps JSON in the shell."""
+"""新手教學:步驟表、小卡片、外框裡給 app.js 的步驟 JSON;以及標題圖與 App 圖示。
+Tests for the tutorial: the step list, the small card, and the steps JSON in the shell;
+plus the banner and the app icon."""
 import html
 import json
 import re
@@ -9,12 +10,9 @@ import pytest
 import views
 from i18n import LANGS
 from test_views import UI, render, seed
-from views.onboarding import TUTORIAL, TUTORIAL_BACK, TUTORIAL_STEPS
+from views.onboarding import TUTORIAL, TUTORIAL_PARTS, TUTORIAL_STEPS
 
-# 「打開」的步驟打開哪個畫面 / which screen each "open" step opens
-OPENS = {"[data-act=newTask]": "taskForm", "[data-act=newExpense]": "expenseForm",
-         ".total-card": "stats", "[data-act=newJournal]": "journalForm"}
-FORM_KIND = {"taskForm": "task", "expenseForm": "expense", "journalForm": "journal"}
+TABS = ["tasks", "expense", "home", "journal", "settings"]
 
 
 def card(client, params):
@@ -22,52 +20,47 @@ def card(client, params):
 
 
 def test_step_list():
-    assert TUTORIAL_STEPS == len(TUTORIAL) == 8
+    assert TUTORIAL_STEPS == len(TUTORIAL) and TUTORIAL_PARTS == 5
     for step in TUTORIAL:
-        assert step["screen"] in views.SCREENS and step["target"]
-        assert step["done"] in ("tap", "open")
-    assert [s["done"] for s in TUTORIAL].count("open") == 4
-    assert {s["target"] for s in TUTORIAL if s["done"] == "open"} == set(OPENS)
+        assert step["screen"] in views.SCREENS and step["done"] in ("next", "tap")
+    parts = [s["part"] for s in TUTORIAL]
+    assert parts == sorted(parts) and set(parts) == set(range(TUTORIAL_PARTS))
+    assert [s["target"] for s in TUTORIAL if s.get("live")] == [".mood-row"]      # 只有心情會真的存 / only the mood is really saved
+
+
+def test_a_new_screen_is_only_reached_by_tapping_its_tab():
+    """畫面不會自己跳:下一步在別的畫面時,這一步一定是「點那個分頁」
+    Screens never change by themselves: when the next step is elsewhere, this step is "tap that tab"."""
+    for step, after in zip(TUTORIAL, TUTORIAL[1:]):
+        if step["done"] == "tap":
+            assert step["target"] == f"#tabs [data-tab={after['screen']}]" and after["screen"] in TABS
+        else:
+            assert step["screen"] == after["screen"]
+
+
+@pytest.mark.parametrize("lang, limit", [("zh", 45), ("en", 100)])
+def test_every_step_has_a_title_and_one_short_text(lang, limit):
+    texts = LANGS[lang]["tut"]
+    assert len(texts) == TUTORIAL_STEPS
+    assert all(title and 0 < len(text) <= limit and "\n" not in text for title, text in texts)
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
-def test_texts_have_an_inside_part_only_for_open_steps(lang):
-    for step, parts in zip(TUTORIAL, LANGS[lang]["tut"]):
-        assert len(parts) == (3 if step["done"] == "open" else 2)
-    assert len(LANGS[lang]["tut_done_items"]) == TUTORIAL_STEPS
-
-
-@pytest.mark.parametrize("lang", ["zh", "en"])
-def test_card_renders_every_step_and_phase(client, lang):
+def test_card_has_exactly_one_way_forward(client, lang):
     client.put("/api/settings", json={"language": lang})
     for i, step in enumerate(TUTORIAL):
-        parts = LANGS[lang]["tut"][i]
-        phases = ["tap", "inside"] if step["done"] == "open" else ["tap"]
-        for phase in phases:
-            r = card(client, {"step": i, "phase": phase})
-            assert r.status_code == 200, r.get_json()
-            out = r.get_json()["html"]
-            assert f"{i + 1:02d} / 08" in out and 'data-tut="next"' in out and 'data-tut="back"' in out
-            first_line = (parts[2] if phase == "inside" else parts[1]).split("\n")[0]
-            assert html.escape(first_line) in out
-        # 不給 phase = 一般階段 / no phase = the tap phase
-        assert card(client, {"step": i}).get_json()["html"] == card(client, {"step": i, "phase": "tap"}).get_json()["html"]
+        out = card(client, {"step": i}).get_json()["html"]
+        title, text = LANGS[lang]["tut"][i]
+        assert html.escape(title) in out and html.escape(text) in out
+        assert ('data-tut="next"' in out) == (step["done"] == "next")
+        assert ("tap-hint" in out) == (step["done"] == "tap")
+        assert ('data-tut="back"' in out) == (i > 0)                           # 第一步沒有「返回」/ no Back on the first step
+        assert ('data-tut="skip"' in out) == (i < TUTORIAL_STEPS - 1)          # 最後一步不用「略過」/ no Skip on the last step
+        assert out.count("<i") == TUTORIAL_PARTS and out.count("class=on") == 1
 
 
-@pytest.mark.parametrize("lang", ["zh", "en"])
-def test_last_step_does_not_promise_tap_again(lang):
-    """點開關就結束教學,所以最後一步不能說「再點一次換回來」,改說在設定隨時能換回來
-    Tapping the switch ends the tour, so the last step must not say "tap again to switch back";
-    it says it can be switched back in Settings any time."""
-    text = LANGS[lang]["tut"][-1][1]
-    assert "再點一次" not in text and "tap again" not in text.lower()
-    assert ("設定" in text) if lang == "zh" else ("Settings" in text)
-
-
-def test_bad_steps_and_phases_are_rejected(client):
-    tap_steps = [i for i, s in enumerate(TUTORIAL) if s["done"] == "tap"]
-    for params in [{"step": 8}, {"step": -1}, {"step": "1"}, {"step": True}, {},
-                   {"step": 0, "phase": "nope"}] + [{"step": i, "phase": "inside"} for i in tap_steps]:
+def test_bad_steps_are_rejected(client):
+    for params in [{"step": TUTORIAL_STEPS}, {"step": -1}, {"step": "1"}, {"step": True}, {}]:
         assert card(client, params).status_code == 400, params
 
 
@@ -84,18 +77,30 @@ def test_targets_exist_on_their_screens(client, with_data):
     if with_data:
         seed(client)
     ui = {**UI, "cl": {"date": UI["day"]}, "ex": {"period": "day", "refDay": UI["day"]}, "jr": {"day": UI["day"]}}
-    marks = {".mood-row": 'class="mood-row"', "[data-act=newTask]": 'data-act="newTask"',
-             ".progress-card": 'class="progress-card"', "[data-act=newExpense]": 'data-act="newExpense"',
-             ".periods": 'class="periods"', ".total-card": 'class="total-card" data-act="openStats"',
-             "[data-act=newJournal]": 'data-act="newJournal"', ".theme-row .switch": 'class="switch"'}
+    page = client.get("/").get_data(as_text=True)
     for step in TUTORIAL:
         out = render(client, step["screen"], ui=ui)["html"]
-        assert marks[step["target"]] in out, step
+        tab = re.fullmatch(r"#tabs \[data-tab=(\w+)\]", step["target"])
+        act = re.fullmatch(r"#view \[data-act=(\w+)\]", step["target"])
+        if tab:
+            assert f'data-tab="{tab.group(1)}"' in page
+        elif act:
+            assert f'data-act="{act.group(1)}"' in out, step
+        else:
+            assert step["target"] == ".mood-row" and 'class="mood-row"' in out
 
 
-@pytest.mark.parametrize("target, screen", OPENS.items())
-def test_opened_screens_have_a_back_button(client, target, screen):
-    """「打開」的步驟打開的畫面都有 ‹(裡面階段的目標)/ every screen an open step opens has ‹ (the inside target)."""
-    assert TUTORIAL_BACK == "[data-act=back]"
-    draft = client.post("/ui/draft", json={"kind": FORM_KIND[screen], "ui": UI}).get_json() if screen in FORM_KIND else None
-    assert 'data-act="back"' in render(client, screen, draft=draft)["html"]
+# ---------- 標題圖與圖示 / banner and icon ----------
+def test_banner_and_icon(client):
+    """標題圖淺色 / 深色各一張,形狀一樣;圖示放在分頁標籤和「關於」
+    One banner for light and one for dark, in the same shape; the icon is on the browser tab and in About."""
+    page = client.get("/").get_data(as_text=True)
+    css = client.get("/static/style.css").get_data(as_text=True)
+    assert 'class="brand-header"' in page and "/static/img/app-icon.png" in page
+    assert "app-icon.png" in render(client, "about")["html"]
+    ratio = []
+    for name in ("brand-header.png", "brand-header-dark.png"):
+        assert f"img/{name}" in css
+        data = client.get(f"/static/img/{name}").data
+        ratio.append(int.from_bytes(data[16:20], "big") / int.from_bytes(data[20:24], "big"))   # PNG 的寬 / 高 / a PNG's width / height
+    assert ratio[0] == pytest.approx(ratio[1], rel=0.01)

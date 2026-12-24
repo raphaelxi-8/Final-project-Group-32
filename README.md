@@ -11,13 +11,13 @@
 
 | 分頁 | 可以做什麼 |
 |---|---|
-| **Home** | 今天的日期、選今日心情、最新日記照片、今天的待辦、今天的花費(可切換 日 / 週 / 月 / 年) |
+| **Home** | 今天的日期、選今日心情(四個表情,或任何一個 emoji)、最新日記照片、今天的待辦、今天的花費(可切換 日 / 週 / 月 / 年) |
 | **Check List** | 依日期新增 / 編輯 / 刪除任務(含開始、結束時間),勾選完成,已完成的收進「已完成」區,依類別篩選(顯示未完成數量),完成進度條 |
 | **Expense** | 記錄支出與收入(含時間),Today / Week / Month / Year 統計、甜甜圈圖、和上一期比較、**每月預算**、**自訂支出類別**、月曆、Statistics 頁 |
 | **Journal** | 寫日記(心情、標題、內容、照片、標籤),週曆、月曆、搜尋、日記詳細頁 |
 | **Set** | 個人資料(名字、頭像)、淺色 / 深色主題開關、字體大小、繁體中文 / English、提醒時間、每月預算、支出類別、資料管理、重新播放教學 |
 
-第一次開啟時會先請使用者 **輸入自己的名字、選頭像**,接著是歡迎畫面與 **8 步驟互動教學**(做完每一步會自動進到下一步,最後有完成畫面)。
+第一次開啟時會先請使用者 **輸入自己的名字、選頭像**,接著是歡迎畫面與 **新手導覽**(五個小站:一次亮起一個地方,旁邊的小卡片用一句話說明)。
 儲存後畫面上方會跳出提示泡泡(例如「✓ 已新增任務」)。在電腦上開啟時,App 會顯示成一支手機的樣子。
 
 ---
@@ -72,6 +72,7 @@
 | `db.py` | **檔案櫃**:所有資料的讀寫與檢查(例如「金額要大於 0」) |
 | `views/` | **畫家**:每個分頁一個檔案(`home.py`、`checklist.py`、`expense.py`…),每個畫面一個 Python 函式,回傳該畫面的 HTML;共用的小工具在 `views/ui.py` |
 | `categories.py` | **類別規則**:任務 / 支出 / 收入類別,不認得的類別一律算 Others |
+| `moods.py` | **心情規則**:四個內建表情、可以選的 emoji、檢查「剛好一個 emoji」 |
 | `i18n.py` | **字典**:所有介面文字,中文 `ZH`、英文 `EN`,還有錯誤訊息的中文版 |
 | `static/style.css` | **外觀**:設計稿的顏色、大小、間距(最上面的 `--accent` 就是主色紫色) |
 | `static/app.js` | **手機端小幫手**:記得目前在哪個畫面、把點擊送給 Python、處理選照片 |
@@ -102,7 +103,7 @@ python -m pytest
 - 資料表:
   - `expenses`:title、amount、category、kind(expense / income)、date、time、note
   - `tasks`:title、date、start_time、end_time、category、note、done
-  - `journals`:date、mood(happy / calm / tired / sad)、title、body、emoji、tags、photo_path
+  - `journals`:date、mood(happy / calm / tired / sad,或一個 emoji)、title、body、emoji、tags、photo_path
   - `kv`:每日心情與所有設定(名字、頭像、主題、語言、提醒)
 - 舊版的 `trackly.db` 開啟時會自動升級,資料不會不見。
 

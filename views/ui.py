@@ -12,6 +12,7 @@ from typing import Callable, Optional
 
 import categories as cats
 import db
+import moods
 from i18n import Translator
 
 from .icons import exp_badge
@@ -526,6 +527,21 @@ class Ctx:
 
 
 # ---------------------------------------------------------------- shared pieces(共用元件 / shared pieces)
+def mood_buttons(c, chosen, act, kind):
+    """心情按鈕:四個內建表情 + 「＋」(選了自己的 emoji 後就顯示那個 emoji,再點可以換)。
+    Mood buttons: the four built-in faces + "＋" (which shows the user's own emoji once one is
+    picked; tap it again to change).
+    act = 點表情時的動作 / the action when a face is tapped; kind = "home" / "journal" → moodPick 畫面 / screen
+    只顯示表情,文字放在 aria-label 給讀屏軟體 / faces only; the word goes in aria-label for screen readers."""
+    names = c.t("moods")
+    faces = "".join(
+        f'<button class="mood-btn" data-act="{act}" data-arg="{m}" aria-pressed="{pressed(chosen == m)}" '
+        f'aria-label="{esc(names[m])}"><img class="ico" src="{IMG}mood-{m}.svg" alt=""></button>' for m in moods.BASE)
+    own = chosen if chosen and chosen not in moods.BASE else ""
+    return (f'{faces}<button class="mood-btn mood-more" data-act="moreMoods" data-arg="{kind}" '
+            f'aria-pressed="{pressed(bool(own))}" aria-label="{esc(c.t("more_moods"))} {esc(own)}">{esc(own) or "＋"}</button>')
+
+
 def title_row(title, tc=False):
     """子畫面頂端的「‹ 返回 + 標題」;tc=True 用中文字體
     The "‹ back + title" row at the top of sub-screens; tc=True uses the Chinese font."""
