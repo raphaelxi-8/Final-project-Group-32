@@ -37,6 +37,7 @@
   //   dirty:  表單有沒有改過(離開時要不要問)/ was the form changed (ask before leaving?)
   //   shown:  畫面上現在顯示的是堆疊裡的哪一個 / which stack entry is on the page right now
   //   tut:    教學在第幾步,null = 沒在教學 / tutorial step, null = no tutorial
+  //   tutItem: 教學裡剛存的練習資料的 id / the id of the practice record just saved in the tutorial
   const state = {
     stack: [{ name: "home", params: {} }],
     ui: {
@@ -47,7 +48,7 @@
       cal: { month: today.slice(0, 7), sel: today },
     },
     draft: null, file: null, dirty: false, shown: null,
-    tut: null, lastScreen: null,
+    tut: null, tutItem: null, lastScreen: null,
     // Python 放在 #view 上的提示文字,離線時也有正確的語言 / texts Python put on #view, so the language is right even offline
     strings: { ...FALLBACK, ...JSON.parse(view.dataset.strings || "{}") },
     // panda:Python 給的摸熊貓設定(心情、幾下有反應、說的話)
@@ -330,6 +331,7 @@
   // {root, ui, toast} = which tab to go back to (null = stay), ui changes, which bubble to show.
   // at = the screen it was done from; if the user has left it, only redraw + show the bubble
   async function follow(r, at) {
+    if (r.practice) state.tutItem = r.practice;
     if (r.root && state.stack.includes(at)) {
       setRoot(r.root);
       Object.entries(r.ui).forEach(([k, v]) => Object.assign(ui[k], v));
@@ -466,17 +468,18 @@
     clearBudget: () => once("clearBudget", () => setBudget(0)),
     // 管理類別的畫面:task = 任務類別,其他 = 支出類別 / the manage screen: task = task categories, else expense
     openCats: (kind) => go(kind === "task" ? "taskCategories" : "categories"),
-    // 新增自訂類別(Python 加進清單)/ add a custom category (Python adds it to the list)
-    // from = "pick":從表單的類別清單新增 → 直接選它,回到表單
-    // from = "pick": added from the form's category list → pick it and go back to the form
-    addCategory: (from) => once("addCategory", async () => {
-      const at = top(), data = { key: catKey(), add: $("#category-input").value.trim() };
-      if (!data.add) return;
-      if (from === "pick") {
-        await save(() => post("/ui/category", data));
-        if (top() === at) return ACTIONS.pickValue(data.add);
-        await refresh();
-      } else await save(() => act("/ui/category", data));
+    // 新增 / 編輯自己的類別:還沒存的選擇放在 ui.cat / add or edit your own category: unsaved choices are in ui.cat
+    // from = "pick":從表單的類別清單新增 → 存好直接選它,回到表單
+    // from = "pick": added from the form's category list → once saved it's picked, back to the form
+    newCat: (from) => editCat({ from }),
+    editCat: (edit) => editCat({ edit }),
+    catIcon: (icon) => { ui.cat.icon = icon; return render(); },
+    catColor: (color) => { ui.cat.color = color; return render(); },
+    saveCat: () => once("saveCat", async () => {
+      const at = top(), { edit, from } = at.params, name = edit || (ui.cat.name || "").trim();
+      const chosen = (a) => $(`[data-act="${a}"][aria-pressed="true"]`, view).dataset.arg;
+      await save(() => post("/ui/category", { key: catKey(), [edit ? "change" : "add"]: name, icon: chosen("catIcon"), color: chosen("catColor") }));
+      if (from === "pick" && top() === at) { state.stack.pop(); ACTIONS.pickValue(name); } else await leave(at);
       toast("saved");
     }),
     removeCategory: (name) => once(`removeCategory:${name}`, async () => {
@@ -547,8 +550,8 @@
       return render();
     }),
     previewLoading: () => showLoading(1800),
-    replayTutorial: () => tutGo(0),
-    startTutorial: () => tutGo(0),
+    replayTutorial: () => startTour(),
+    startTutorial: () => startTour(),
     skipTutorial: () => endTutorial(false),
     finishTutorialDone: () => { setRoot("home"); render(); },
   };
@@ -562,8 +565,14 @@
   // Which category list the current screen edits: tasks (task categories / the task picker) or expenses
   function catKey() {
     const t = top();
-    const task = t.name === "taskCategories" || (t.name === "pick" && t.params.kind === "taskCategory");
+    const task = t.name === "taskCategories" || ["taskCategory", "task"].includes(t.params.kind);
     return task ? "task_categories" : "expense_categories";
+  }
+  // 打開「新增 / 編輯類別」畫面 / open the "add / edit category" screen
+  function editCat(params) {
+    const kind = catKey() === "task_categories" ? "task" : "expense";
+    ui.cat = {};
+    return go("catEdit", { ...params, kind });
   }
 
   /** 名字 + 頭像;新選的照片用 avatar_data 送出(Python 存檔)
@@ -600,12 +609,12 @@
     // 已經要換到別的畫面,只是還沒畫好:舊畫面上的點擊不算(例如連點兩下 ‹)
     // Already on the way to another screen that isn't drawn yet: taps on the old one don't count (e.g. a double tap on ‹)
     if (!fn || state.shown !== top()) return;
-    // 教學中點亮著的按鈕(選心情):做完就到下一步 / during the tour, a lit button (picking a mood): do it, then the next step
-    if (state.tut !== null && el.closest(".tut-ring")) return tutDo(async (i) => { await fn(el.dataset.arg); await tutNext(i); });
+    // 教學中點亮著的按鈕:真的執行,做完就到下一步 / during the tour a lit button really runs, then on to the next step
+    if (state.tut !== null && TUT[state.tut].done === "tap") return tutDo((i) => tutAct(i, () => fn(el.dataset.arg)));
     tryTo(() => fn(el.dataset.arg));
   });
   // 在輸入框按 Enter = 按旁邊的按鈕 / Enter in an input = press the button next to it
-  const ENTER = { "tag-input": "jAddTag", "category-input": "addCategory", "budget-input": "saveBudget" };
+  const ENTER = { "tag-input": "jAddTag", "cat-name": "saveCat", "budget-input": "saveBudget" };
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter" && ev.key !== " ") return;
     // 教學中只有目標和教學卡片能用鍵盤按 / during the tutorial only the target and the card take keys
@@ -616,13 +625,19 @@
     if (ev.key !== "Enter" || ev.isComposing || state.shown !== top()) return;
     if (ev.target.matches("[role=link][data-act]")) ev.target.click();
     const name = ENTER[ev.target.id];
-    if (name) tryTo(() => ACTIONS[name](top().name === "pick" ? "pick" : undefined));
+    if (name) tryTo(() => ACTIONS[name]());
   });
   // 打字時:data-bind="欄位" 的輸入框內容即時寫進草稿
   // While typing: inputs with data-bind="field" are copied into the draft right away
   view.addEventListener("input", (ev) => {
     const field = ev.target.dataset.bind;
     if (field && state.draft) { state.draft[field] = ev.target.value; state.dirty = true; }
+    // 新類別的名字:預覽和字數跟著變 / a new category's name: the preview and the counter follow along
+    if (ev.target.id === "cat-name") {
+      const name = ui.cat.name = ev.target.value, shown = $("#cat-preview");
+      shown.textContent = name.trim() || shown.dataset.empty;
+      $("#cat-count").textContent = [...name].length;
+    }
   });
   // 選了日期 / 時間 / 照片(data-change="...")/ a date, time or photo was chosen (data-change="...")
   view.addEventListener("change", async (ev) => {
@@ -810,34 +825,78 @@
     tutBusy = true;
     try { await fn(state.tut); } catch (e) { await report(e).catch(() => {}); } finally { tutBusy = false; }
   }
-  // 到第 i 步;畫不出來就退回原本那一步(↻ 會重開它)/ go to step i; if it can't be drawn, stay on the old one (↻ reopens it)
-  async function tutGo(i) {
-    const was = state.tut;
+  // 每次教學一個代號:Python 用它記住哪些是練習資料。同一個瀏覽器分頁重新整理後還是同一個
+  // One code per tour: Python uses it to remember which records are practice. Reloading the page keeps it
+  const tourCode = (() => {
+    const make = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+    try { return (sessionStorage.tour = sessionStorage.tour || make()); } catch (e) { return make(); }
+  })();
+  // 刪掉練習資料;離線就過幾秒再試 / delete the practice records; when offline, try again a few seconds later
+  const clearPractice = () => post("/ui/practice", { tour: tourCode }).catch(() => { setTimeout(clearPractice, 5000); });
+  async function startTour() {
+    await clearPractice();
+    // 從今天、沒有篩選的樣子開始,練習的東西才看得到 / start on today without filters, so the practice records show up
+    Object.assign(ui, { tour: tourCode, homePeriod: "day" });
+    Object.assign(ui.cl, { date: ui.day, cat: "all", showDone: true });
+    Object.assign(ui.ex, { period: "day", refDay: ui.day, cat: "all", limit: ROWS });
+    ui.jr.day = ui.day; state.tutItem = null;
+    return tutGo(0, true);
+  }
+  // 到第 i 步。已經在那個畫面就只換亮的地方(表單裡打的字會留著);表單沒開著就退到打開它的那一步。
+  // 畫不出來就留在原本那一步(↻ 會重開它)
+  // Go to step i. Already on its screen → only the light moves (typed text stays); if its form isn't open,
+  // fall back to the step that opens it. If it can't be drawn, stay on the old step (↻ reopens it)
+  async function tutGo(i, redrawIt) {
+    while (TUT[i].form && top().name !== TUT[i].screen) i--;
+    const was = state.tut, here = top().name === TUT[i].screen;
     state.tut = i;
-    setRoot(TUT[i].screen);
-    let r;
-    try { r = await render(); } catch (e) { showOffline(e); }
-    if (r === undefined) state.tut = was;
-    return r;
+    try {
+      if (here && !redrawIt) return await showTutorial();
+      if (!here) setRoot(TUT[i].screen);
+      if (await render() === undefined) state.tut = was;
+    } catch (e) { state.tut = was; light(); throw e; }
   }
   const tutNext = (i) => (i < TUT.length - 1 ? tutGo(i + 1) : endTutorial(true));
-  const tutRetry = () => tutDo(tutGo);
+  const tutRetry = () => tutDo((i) => tutGo(i, true));
+  // 返回:已經做過、不用再做的步驟跳過 / Back: skip steps that are done and needn't be done again
+  function tutBack(i) {
+    do i--; while (i > 0 && (TUT[i].once || (TUT[i].form && top().name !== TUT[i].screen)));
+    return tutGo(Math.max(i, 0));
+  }
+  // 真的執行亮著的按鈕(run),成功就到下一步;沒成功(離線、名稱空白…)就留在這一步
+  // Really run the lit button; if it worked, on to the next step, if not (offline, empty name…) stay on this one
+  async function tutAct(i, run) {
+    const next = TUT[i + 1].screen;
+    // 先換步驟:按鈕自己會重畫畫面,畫好時亮的就是下一個地方
+    // The step moves first: the button redraws the screen itself, and then the next thing is already lit
+    state.tut = i + 1;
+    try {
+      await run();
+      if (top().name !== next || $(".offline", view)) state.tut = i;
+      // 有些按鈕不會重畫(例如「＋」心情)/ some buttons don't redraw (e.g. the "＋" mood)
+      await showTutorial();
+    } catch (e) { state.tut = i; light(); throw e; }
+  }
 
   // 把目標亮起來,並顯示卡片(每次畫好畫面都會呼叫)/ light up the target and show the card (called after every redraw)
   const clearRing = () => document.querySelectorAll(".tut-ring").forEach((el) => el.classList.remove("tut-ring"));
+  function light() {
+    clearRing();
+    const target = state.tut === null ? null : $(TUT[state.tut].target.replace("{id}", state.tutItem));
+    if (!target) return null;
+    target.classList.add("tut-ring");
+    if (view.contains(target)) target.scrollIntoView({ block: "center" });
+    // 亮框的圓角跟著目標 / the lit frame follows the target's own rounded corners
+    spot.style.borderRadius = Math.max(parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0, 12) + 4 + "px";
+    return target;
+  }
   async function showTutorial() {
     const box = $("#tutorial"), i = state.tut;
     document.documentElement.classList.toggle("touring", i !== null);
-    clearRing();
+    const target = light();
     if (i === null) { box.hidden = true; return; }
-    const target = $(TUT[i].target);
-    if (target) {
-      target.classList.add("tut-ring");
-      if (view.contains(target)) target.scrollIntoView({ block: "center" });
-      // 亮框的圓角跟著目標 / the lit frame follows the target's own rounded corners
-      spot.style.borderRadius = Math.max(parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0, 12) + 4 + "px";
-    }
-    const { html } = await renderOn("tutorial", { step: i });
+    if ($(".offline", view)) return;            // 連不上的畫面只有 ↻ / the "can't reach" screen only has ↻
+    const { html } = await renderOn("tutorial", { step: i, lost: !target });
     // 等回覆時教學可能已經換步或結束 / the tour may have moved on or ended while we waited
     if (state.tut !== i) return;
     box.innerHTML = html;
@@ -847,25 +906,25 @@
     followSpot();
   }
 
-  // 教學中其他地方都不能點(capture = 比其他處理先收到)。點亮著的地方 = 下一步;
-  // 只有 live 的步驟(選心情)按鈕才真的執行,交給一般的點擊處理。離線畫面的 ↻ 一定能點
-  // During the tour nothing else can be tapped (capture = we get the click first). Tapping the lit thing
-  // = next step; only on a live step (picking a mood) do its buttons really run, in the normal click
-  // handler. The offline screen's ↻ always works
+  // 教學中其他地方都不能點(capture = 比其他處理先收到)。亮著的地方:分頁 / 只看的步驟 = 下一步;
+  // 按鈕、輸入框和開關是真的,交給一般的處理。離線畫面的 ↻ 一定能點
+  // During the tour nothing else can be tapped (capture = we get the click first). What's lit: a tab or a
+  // read-only step = next step; buttons, inputs and switches are real and go to the normal handlers. The
+  // offline screen's ↻ always works
   document.addEventListener("click", (ev) => {
     if (state.tut === null) return;
     const t = ev.target.closest ? ev.target : ev.target.parentElement;
     if (!t || t.closest("#tutorial, #modal-root, [data-act=retry]")) return;
-    const ring = t.closest(".tut-ring"), live = TUT[state.tut].live;
-    if (ring && live && !tutBusy && t.closest("[data-act]")) return;
+    const ring = t.closest(".tut-ring"), { done } = TUT[state.tut];
+    if (ring && !tutBusy && (done === "try" || (done === "tap" && t.closest("#view [data-act]")))) return;
     ev.preventDefault();
     ev.stopPropagation();
-    if (ring && !live) tutDo(tutNext);
+    if (ring && (done === "next" || t.closest("#tabs"))) tutDo(tutNext);
   }, true);
 
   // ---- 聚光燈和卡片的位置 / where the spotlight and the card go ----
   // 每一格畫面都對齊目標(捲動、重畫、轉向後也跟得上)/ lined up every frame (keeps up with scrolling, redraws, rotation)
-  const spot = $("#tut-spot");
+  const spot = $("#tut-spot"), touch = matchMedia("(pointer: coarse)");
   let spotLoop = 0;
   function followSpot() {
     cancelAnimationFrame(spotLoop);
@@ -883,7 +942,10 @@
       // as the screen's edges allow, and its arrow points at the target's middle
       const w = card.offsetWidth, h = card.offsetHeight, mid = left + r.width / 2;
       const head = $(".brand-header").getBoundingClientRect().bottom - app.top, tabsTop = tabs.getBoundingClientRect().top - app.top;
-      const up = tabs.contains(el) || bottom + pad + gap + h > tabsTop - 8;
+      // 在手機上打字時,鍵盤會蓋住下半部:上面放得下就放上面,才按得到「下一步」
+      // While typing on a phone the keyboard covers the lower half: go above if there's room, so Next can be pressed
+      const typing = touch.matches && el.contains(document.activeElement) && top - pad - gap - h > 8;
+      const up = tabs.contains(el) || typing || bottom + pad + gap + h > tabsTop - 8;
       // 手機橫放時上下都放不下:寧可蓋到一點,也要整張卡片都看得到
       // With the phone on its side neither spot is tall enough: overlap a little, but keep the whole card visible
       const y = Math.max(Math.min(up ? top - pad - gap - h : bottom + pad + gap, app.height - h - 8), 8);
@@ -908,8 +970,10 @@
     document.documentElement.classList.remove("touring");
     clearRing();
     $("#tutorial").hidden = true;
+    ui.tour = null;
     rememberTour();
     setRoot(completed ? "tutorialDone" : "home");
+    await clearPractice();                      // 先清掉練習資料,首頁才不會出現 / first, so Home doesn't show them
     return render();
   }
   // 在背景記住,不讓使用者等;離線就過幾秒再試 / saved in the background so nobody waits; when offline, try again a few seconds later
@@ -918,7 +982,7 @@
   $("#tutorial").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-tut]");
     if (!b) return;
-    tutDo({ back: (i) => tutGo(Math.max(i - 1, 0)), skip: () => endTutorial(false), next: tutNext }[b.dataset.tut]);
+    tutDo({ back: tutBack, skip: () => endTutorial(false), next: tutNext }[b.dataset.tut]);
   });
 
   // ---------- 開始 / start ----------

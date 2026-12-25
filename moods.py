@@ -7,9 +7,10 @@ Rules only, no HTML and no database. A mood is stored as text: "happy" (built in
 
 import re
 
-# 內建的四個表情(介面上顯示成 static/img/mood-*.svg)
-# The four built-in faces (shown as static/img/mood-*.svg)
-BASE = ("happy", "calm", "tired", "sad")
+# 內建的四個心情 → 顯示的 emoji(存檔時還是存名字,所以以前的紀錄都能用)
+# The four built-in moods → the emoji shown (the name is what gets saved, so older records still work)
+FACES = {"happy": "😊", "calm": "😌", "tired": "😴", "sad": "😢"}
+BASE = tuple(FACES)
 
 # 「更多心情」畫面上的 emoji,依感覺分成四組;組名就是最接近的內建心情,熊貓用它決定反應。
 # 只放比較舊的 emoji(2019 年以前),舊手機才不會顯示成方塊
@@ -18,9 +19,9 @@ BASE = ("happy", "calm", "tired", "sad")
 # phones don't show empty boxes
 GROUPS = {
     "happy": "😄 🥰 😍 🥳 🤩 😎 😂 😋 🤗 💪 ✨ ❤️".split(),
-    "calm": "😌 🙂 😇 🤓 🤔 😏 🍀 ☕ 🌿 🌈 🎧 📖".split(),
-    "tired": "😴 🥱 😪 😵 🤒 🤧 🤯 😩 🥵 🥶 🙃 💤".split(),
-    "sad": "😢 😭 🥺 😔 😟 😰 😱 😡 😤 😬 🙄 💔".split(),
+    "calm": "🙂 🧘 😇 🤓 🤔 😏 🍀 ☕ 🌿 🌈 🎧 📖".split(),
+    "tired": "🥱 😪 🛌 😵 🤒 🤧 🤯 😩 🥵 🥶 🙃 💤".split(),
+    "sad": "😭 🥺 😞 😔 😟 😰 😱 😡 😤 😬 🙄 💔".split(),
 }
 
 # 一個 emoji 長什麼樣子。看起來是一個圖,背後可能是好幾個字元:
@@ -59,4 +60,4 @@ def feeling(mood):
         return mood
     plain = str(mood).replace("\ufe0f", "")       # 鍵盤打的 ❤ 可能沒有 FE0F / a typed ❤ may come without FE0F
     return next((name for name, emojis in GROUPS.items()
-                 if plain in [e.replace("\ufe0f", "") for e in emojis]), "")
+                 if plain in [FACES[name], *(e.replace("\ufe0f", "") for e in emojis)]), "")

@@ -15,7 +15,7 @@ import db
 import moods
 from i18n import Translator
 
-from .icons import exp_badge
+from .icons import cat_badge, pick_badge, pick_glyph
 
 
 IMG = "/static/img/"
@@ -120,13 +120,20 @@ class Form:
     def initial(self, c, item_id=None):
         """表單一開始的內容:編輯時從資料庫讀出那筆紀錄
         Starting form values: when editing, load that record from the database."""
-        return self.draft(c, find(c.data[self.records], item_id) if item_id else None)
+        if item_id:
+            return self.draft(c, find(c.data[self.records], item_id))
+        # 教學中:先填好範例,按儲存就會成功 / during the tutorial: an example is filled in, so Save just works
+        return {**self.draft(c, None), **(c.t("tut_example")[self.kind] if c.tour else {})}
 
     def submit(self, c, item_id):
         """存檔(有 id 就是編輯),回傳接下來要做的事
         Save (an id means editing an existing record) and return what to do next."""
         saved = self.save(item_id, self.payload(c, c.draft))
-        return self.after_save(c, item_id, saved)
+        reply = self.after_save(c, item_id, saved)
+        if c.tour and not item_id:         # 教學中存的只是練習,結束時會刪掉 / saved during the tour: practice, deleted at the end
+            db.add_practice(self.records, saved["id"], c.tour)
+            reply["practice"] = saved["id"]
+        return reply
 
     def remove(self, item_id, where):
         """刪除:從那筆紀錄自己的頁面(表單、日記內容)刪就回到分頁;從列表那一列刪就留在原畫面
@@ -331,11 +338,6 @@ def pressed(flag):
     return "true" if flag else "false"
 
 
-def task_icon(cat):
-    """任務類別的圖示(不認得的類別用 Others)/ Icon for a task category (unknown → Others)."""
-    return f"{IMG}task-{cats.task_key(cat).lower()}.png"
-
-
 def avatar_src(avatar, photo_file="", preview=""):
     """頭像圖片:剛選的預覽 > 上傳的照片 > 內建的熊貓 / 生活照
     Avatar image, in priority order: just-picked preview > uploaded photo > built-in panda / photo."""
@@ -416,6 +418,8 @@ class Ctx:
         self.day = valid_day(ui.get("day"), date.today().isoformat())
         self.ui = ui
         self.draft = draft if isinstance(draft, dict) else {}
+        # 教學中才有:這次教學的代號 / only during the tutorial: this tour's code
+        self.tour = str(ui.get("tour") or "")[:40]
         # cl = Check List、ex = Expense、jr = Journal、cal = 日曆 / calendar
         cl, ex, jr, cal = (ui.get(k) or {} for k in ("cl", "ex", "jr", "cal"))
         self.cl_date = valid_day(cl.get("date"), self.day)
@@ -499,18 +503,47 @@ class Ctx:
         """類別的顏色 / A category's colour."""
         if cat in CAT_COLOR:
             return CAT_COLOR[cat]
+        look = self.look("expense", cat)
+        if look:
+            return cats.COLORS[look["color"]]
         i = self.cats.custom_index(cat)
         # % len(...):超過顏色數量就從頭再用一次 / "%" wraps around if there are more categories than colours
         return CUSTOM_COLORS[i % len(CUSTOM_COLORS)] if i is not None else CAT_COLOR[cats.OTHERS]
 
     def exp_icon_html(self, cat, size=32):
-        """類別的圓形小圖示;自訂類別用彩色圓 + 第一個字
-        A category's round icon; custom categories get a coloured circle with their first letter."""
+        """支出類別的圓形小圖示 / An expense category's round icon."""
         group = self.cats.group(cat)
         if self.cats.is_fixed(group):
-            return exp_badge(group, size)
-        return (f'<span class="cat-ico letter" style="width:{size}px;height:{size}px;background:{self.cat_color(group)}">'
-                f'{esc(group[:1].upper())}</span>')
+            return cat_badge(group, size)
+        return self._own_icon("expense", group, self.cat_color(group), size)
+
+    def task_icon_html(self, cat, size=32):
+        """任務類別的圓形小圖示(不認得的類別用 Others)
+        A task category's round icon (unknown → Others)."""
+        key = cats.task_key(cat, self.task_custom)
+        if key in cats.TASK:
+            return cat_badge(key, size)
+        return self._own_icon("task", key, CUSTOM_COLORS[self.task_custom.index(key) % len(CUSTOM_COLORS)], size)
+
+    def look(self, kind, name):
+        """使用者替自己的類別選的 {"icon", "color"};沒選過就是 None。kind = "task" / "expense"
+        The {"icon", "color"} the user picked for their own category; None if they never did."""
+        return self.settings["category_looks"].get(cats.SETTING[kind], {}).get(name)
+
+    def _own_icon(self, kind, name, color, size):
+        """使用者自己的類別:選過的圖示,沒選過就用彩色圓 + 第一個字
+        A user's own category: the icon they picked, or a coloured circle with its first letter."""
+        look = self.look(kind, name)
+        if look:
+            return pick_badge(look, size)
+        return (f'<span class="cat-ico letter" style="width:{size}px;height:{size}px;background:{color}">'
+                f'{esc(name[:1].upper())}</span>')
+
+    def own_chip_icon(self, kind, name):
+        """篩選列上自己的類別的圖示(沒選過就是標籤圖)
+        The filter button's icon for a user's own category (a tag if they never picked one)."""
+        look = self.look(kind, name)
+        return pick_glyph(look["icon"]) if look else TAG_ICON
 
     @property
     def ex_now(self):
@@ -536,10 +569,16 @@ def mood_buttons(c, chosen, act, kind):
     names = c.t("moods")
     faces = "".join(
         f'<button class="mood-btn" data-act="{act}" data-arg="{m}" aria-pressed="{pressed(chosen == m)}" '
-        f'aria-label="{esc(names[m])}"><img class="ico" src="{IMG}mood-{m}.svg" alt=""></button>' for m in moods.BASE)
+        f'aria-label="{esc(names[m])}">{face}</button>' for m, face in moods.FACES.items())
     own = chosen if chosen and chosen not in moods.BASE else ""
     return (f'{faces}<button class="mood-btn mood-more" data-act="moreMoods" data-arg="{kind}" '
             f'aria-pressed="{pressed(bool(own))}" aria-label="{esc(c.t("more_moods"))} {esc(own)}">{esc(own) or "＋"}</button>')
+
+
+def mood_text(c, mood):
+    """日記上的心情:內建的 = emoji + 名稱,自己選的就是那個 emoji
+    A mood as text in the journal: emoji + name for a built-in one, else just the user's emoji."""
+    return f'{moods.FACES[mood]} {c.t("moods")[mood]}' if mood in moods.FACES else mood
 
 
 def title_row(title, tc=False):

@@ -34,6 +34,7 @@ BODIES = {
     "/ui/mood": {"date": DAY, "mood": "happy"},
     "/ui/settings": {"settings": {"theme": "dark"}},
     "/ui/category": {"key": "task_categories", "add": "Club"},
+    "/ui/practice": {"tour": "abc"},
     "/api/expenses": EXPENSE,
     "/api/expenses/<int:expense_id>": {**EXPENSE, "title": "Dinner"},
     "/api/tasks": TASK,

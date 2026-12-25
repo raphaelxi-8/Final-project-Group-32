@@ -146,7 +146,8 @@ class Rows(dynamic_proxy(RemoteViewsService.RemoteViewsFactory)):
         try:
             tasks, settings = _today_data(self.context)
             self.rows = reminders.widget_rows(tasks, date.today().isoformat(),
-                                              settings.get("task_categories") or [])
+                                              settings.get("task_categories") or [],
+                                              (settings.get("category_looks") or {}).get("task_categories"))
         except Exception as e:      # noqa: BLE001
             print(f"Trackly: widget rows failed: {e!r}")
             self.rows = []

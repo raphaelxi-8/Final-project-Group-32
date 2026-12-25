@@ -7,6 +7,7 @@ import re
 
 import pytest
 
+import db
 import views
 from i18n import LANGS
 from test_views import UI, render, seed
@@ -22,20 +23,22 @@ def card(client, params):
 def test_step_list():
     assert TUTORIAL_STEPS == len(TUTORIAL) and TUTORIAL_PARTS == 5
     for step in TUTORIAL:
-        assert step["screen"] in views.SCREENS and step["done"] in ("next", "tap")
+        assert step["screen"] in views.SCREENS and step["done"] in ("next", "tap", "try")
+        assert bool(step.get("form")) == step["screen"].endswith("Form")
     parts = [s["part"] for s in TUTORIAL]
     assert parts == sorted(parts) and set(parts) == set(range(TUTORIAL_PARTS))
-    assert [s["target"] for s in TUTORIAL if s.get("live")] == [".mood-row"]      # 只有心情會真的存 / only the mood is really saved
+    # 每個按鈕都真的能按,只有最後一步是用看的 / every button can really be pressed; only the last step is just read
+    assert [s["done"] for s in TUTORIAL].index("next") == TUTORIAL_STEPS - 1
 
 
-def test_a_new_screen_is_only_reached_by_tapping_its_tab():
-    """畫面不會自己跳:下一步在別的畫面時,這一步一定是「點那個分頁」
-    Screens never change by themselves: when the next step is elsewhere, this step is "tap that tab"."""
+def test_a_new_screen_is_only_reached_by_pressing_something():
+    """畫面不會自己跳:下一步在別的畫面時,這一步一定要使用者自己按
+    Screens never change by themselves: when the next step is elsewhere, the user has to press something."""
     for step, after in zip(TUTORIAL, TUTORIAL[1:]):
-        if step["done"] == "tap":
+        if step["target"].startswith("#tabs"):
             assert step["target"] == f"#tabs [data-tab={after['screen']}]" and after["screen"] in TABS
-        else:
-            assert step["screen"] == after["screen"]
+        elif step["screen"] != after["screen"]:
+            assert step["done"] == "tap" and "data-act=" in step["target"]
 
 
 @pytest.mark.parametrize("lang, limit", [("zh", 45), ("en", 100)])
@@ -52,8 +55,10 @@ def test_card_has_exactly_one_way_forward(client, lang):
         out = card(client, {"step": i}).get_json()["html"]
         title, text = LANGS[lang]["tut"][i]
         assert html.escape(title) in out and html.escape(text) in out
-        assert ('data-tut="next"' in out) == (step["done"] == "next")
+        assert ('data-tut="next"' in out) == (step["done"] != "tap")
         assert ("tap-hint" in out) == (step["done"] == "tap")
+        lost = card(client, {"step": i, "lost": True}).get_json()["html"]
+        assert 'data-tut="next"' in lost and "tap-hint" not in lost            # 找不到目標也不會卡住 / never stuck if the target is gone
         assert ('data-tut="back"' in out) == (i > 0)                           # 第一步沒有「返回」/ no Back on the first step
         assert ('data-tut="skip"' in out) == (i < TUTORIAL_STEPS - 1)          # 最後一步不用「略過」/ no Skip on the last step
         assert out.count("<i") == TUTORIAL_PARTS and out.count("class=on") == 1
@@ -70,24 +75,68 @@ def test_shell_carries_the_steps(client):
     assert m and json.loads(html.unescape(m.group(1))) == TUTORIAL
 
 
+TOUR = {**UI, "tour": "t1", "cl": {"date": db.today()}, "ex": {"period": "day", "refDay": UI["day"]}, "jr": {"day": UI["day"]}}
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
 @pytest.mark.parametrize("with_data", [False, True])
-def test_targets_exist_on_their_screens(client, with_data):
-    """每一步的目標在它的畫面上找得到(有資料、沒資料都一樣)
-    Every step's target is on its screen, with and without data."""
+def test_the_whole_tour_can_be_done(client, with_data, lang):
+    """照著步驟走一遍:每個目標都在畫面上,範例直接按儲存就會成功,最後練習的東西都不見、原本的都還在
+    Walk through every step: each target is on its screen, the examples can be saved as they are, and in
+    the end the practice records are gone while the user's own are all still there."""
     if with_data:
         seed(client)
-    ui = {**UI, "cl": {"date": UI["day"]}, "ex": {"period": "day", "refDay": UI["day"]}, "jr": {"day": UI["day"]}}
+    client.put("/api/settings", json={"language": lang})
+    before = [db.list_tasks(), db.list_expenses(), db.list_journals()]
     page = client.get("/").get_data(as_text=True)
+    draft, last = None, None
     for step in TUTORIAL:
-        out = render(client, step["screen"], ui=ui)["html"]
-        tab = re.fullmatch(r"#tabs \[data-tab=(\w+)\]", step["target"])
-        act = re.fullmatch(r"#view \[data-act=(\w+)\]", step["target"])
-        if tab:
-            assert f'data-tab="{tab.group(1)}"' in page
-        elif act:
-            assert f'data-act="{act.group(1)}"' in out, step
+        kind = step["screen"].removesuffix("Form")
+        if step.get("form") and draft is None:
+            draft = client.post("/ui/draft", json={"kind": kind, "ui": {**TOUR, "from": kind}}).get_json()
+        out = render(client, step["screen"], ui=TOUR, draft=draft if step.get("form") else None)["html"]
+        target = step["target"].replace("{id}", str(last))
+        attrs = re.findall(r"\[([\w-]+)='?([\w-]+)'?\]", target)
+        where = page if target.startswith("#tabs") else out
+        if attrs:
+            assert " ".join(f'{k}="{v}"' for k, v in attrs) in where, step
         else:
-            assert step["target"] == ".mood-row" and 'class="mood-row"' in out
+            assert re.search(rf'class="[^"]*{target.split(".")[-1]}[ "]', where), step
+        if "data-act=save" in target:
+            r = client.post("/ui/submit", json={"kind": kind, "id": None, "draft": draft, "ui": TOUR})
+            assert r.status_code == 200 and r.get_json()["practice"], r.get_json()
+            last, draft = r.get_json()["practice"], None
+        elif "toggleTask" in target:
+            assert client.post("/ui/toggle", json={"id": last, "ui": TOUR}).get_json()["cheer"]
+    assert [len(x) for x in (db.list_tasks(), db.list_expenses(), db.list_journals())] == [len(x) + 1 for x in before]
+    assert client.post("/ui/practice", json={"tour": "t1"}).get_json() == {"deleted": 3}
+    assert [db.list_tasks(), db.list_expenses(), db.list_journals()] == before
+
+
+def practice_task(client, tour):
+    draft = client.post("/ui/draft", json={"kind": "task", "ui": {**TOUR, "tour": tour}}).get_json()
+    return client.post("/ui/submit", json={"kind": "task", "draft": draft, "ui": {**TOUR, "tour": tour}}).get_json()
+
+
+def test_practice_is_only_deleted_by_its_own_tour_or_when_old(client, monkeypatch):
+    practice_task(client, "mine")
+    practice_task(client, "other")
+    assert client.post("/ui/practice", json={"tour": "mine"}).get_json() == {"deleted": 1}
+    client.get("/")                                              # 還很新:可能有人正在教學 / still new: someone may be mid-tour
+    assert len(db.list_tasks()) == 1
+    later = db.time.time() + db.PRACTICE_SECONDS + 1
+    monkeypatch.setattr(db.time, "time", lambda: later)
+    client.get("/")                                              # 舊的:打開 App 時清掉 / old: cleared when the app opens
+    assert db.list_tasks() == []
+
+
+def test_outside_the_tour_nothing_is_practice(client):
+    plain = {k: v for k, v in TOUR.items() if k != "tour"}
+    draft = client.post("/ui/draft", json={"kind": "task", "ui": plain}).get_json()
+    assert draft["title"] == ""
+    r = client.post("/ui/submit", json={"kind": "task", "draft": {**draft, "title": "Real"}, "ui": plain}).get_json()
+    assert "practice" not in r
+    assert client.post("/ui/practice", json={}).get_json() == {"deleted": 0} and len(db.list_tasks()) == 1
 
 
 # ---------- 標題圖與圖示 / banner and icon ----------

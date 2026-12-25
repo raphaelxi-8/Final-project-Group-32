@@ -75,7 +75,7 @@ def test_custom_category_names_are_never_translated(client, lang):
             assert f'<span class="lbl">{name}</span>' in expense and f'<span class="t">{name}</span>' in expense
             assert f'<span class="n">{name}</span>' in home and f'<span class="n">{name}</span>' in stats
             for html in (pick_task, pick_exp):
-                assert re.search(rf'data-arg="{name}"[^>]*>{name}</button>', html)
+                assert re.search(rf'data-arg="{name}"[^>]*><span class="cat-ico.*?</span>{name}</button>', html)
             assert all(f'<span style="flex:1">{name}</span>' in html for html in manage)
             if name in FORM_KEYS:
                 for form, draft in (("taskForm", {"category": name}), ("expenseForm", {"kind": "expense", "category": name})):

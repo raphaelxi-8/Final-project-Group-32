@@ -92,29 +92,41 @@ def modal(c, p):
 
 
 # 新手教學:像一般 App 的導覽,一次只亮一個地方,旁邊一張小卡片指著它,說一句話。
-#   screen = 在哪個畫面;target = 亮哪裡(CSS 選擇器)
-#   done = "next":看完按「下一步」(點亮的地方也可以);什麼都不會打開
-#          "tap" :自己點亮著的分頁過去,這樣就學會分頁在哪裡(卡片上沒有「下一步」)
-#   live = 目標裡的按鈕是真的(選心情);其他的目標點了只會到下一步
+# 亮著的按鈕都是真的,使用者自己按按看;存的東西只是練習,結束時會刪掉(db.clear_practice)。
+#   screen = 在哪個畫面;target = 亮哪裡(CSS 選擇器;{id} = 剛剛練習時存的那筆)
+#   done = "tap" :按亮著的按鈕,做完就到下一步(卡片上沒有「下一步」)
+#          "try" :可以隨便試(打字、開關),試完按「下一步」
+#          "next":看完按「下一步」;點亮著的地方也可以
+#   form = 在表單裡;要先打開那個表單才到得了 / once = 做過就不用再做(按「返回」時跳過)
 #   part = 屬於哪一站(卡片下面的小圓點)
 # shell() 把這張表放在 #tutorial 的 data-steps 上,app.js 照著跑。
 # The tutorial works like the tour in any other app: one thing lights up at a time and a small card
-# points at it with one short sentence.
-#   screen = which screen; target = what lights up (a CSS selector)
-#   done = "next": read it, then press Next (tapping the lit thing works too); nothing opens
-#          "tap":  tap the lit tab yourself to go there, which teaches where the tabs are (no Next)
-#   live = the buttons in the target are real (picking a mood); any other target just moves on
+# points at it with one short sentence. Whatever is lit is the real button and the user presses it
+# themselves; what they save is only practice and is deleted at the end (db.clear_practice).
+#   screen = which screen; target = what lights up (a CSS selector; {id} = the record just saved)
+#   done = "tap":  press the lit button; once it's done, on to the next step (no Next on the card)
+#          "try":  play with it (type, flip the switch), then press Next
+#          "next": read it, then press Next (tapping the lit thing works too)
+#   form = inside a form, which has to be opened first / once = no need to do it twice (Back skips it)
 #   part = which stop it belongs to (the dots on the card)
 # shell() puts this list on #tutorial's data-steps and app.js follows it.
 TUTORIAL = [
-    {"screen": "home", "target": ".mood-row", "done": "next", "live": True, "part": 0},
+    {"screen": "home", "target": ".mood-row", "done": "tap", "part": 0},
     {"screen": "home", "target": "#tabs [data-tab=tasks]", "done": "tap", "part": 1},
-    {"screen": "tasks", "target": "#view [data-act=newTask]", "done": "next", "part": 1},
+    {"screen": "tasks", "target": "#view [data-act=newTask]", "done": "tap", "part": 1},
+    {"screen": "taskForm", "target": "#view .tut-name", "done": "try", "form": True, "part": 1},
+    {"screen": "taskForm", "target": "#view [data-act=saveTask]", "done": "tap", "form": True, "part": 1},
+    {"screen": "tasks", "target": "#view [data-act=toggleTask][data-arg='{id}']", "done": "tap", "once": True, "part": 1},
     {"screen": "tasks", "target": "#tabs [data-tab=expense]", "done": "tap", "part": 2},
-    {"screen": "expense", "target": "#view [data-act=newExpense]", "done": "next", "part": 2},
+    {"screen": "expense", "target": "#view [data-act=newExpense]", "done": "tap", "part": 2},
+    {"screen": "expenseForm", "target": "#view .tut-amount", "done": "try", "form": True, "part": 2},
+    {"screen": "expenseForm", "target": "#view [data-act=saveExpense]", "done": "tap", "form": True, "part": 2},
     {"screen": "expense", "target": "#tabs [data-tab=journal]", "done": "tap", "part": 3},
-    {"screen": "journal", "target": "#view [data-act=newJournal]", "done": "next", "part": 3},
+    {"screen": "journal", "target": "#view [data-act=newJournal]", "done": "tap", "part": 3},
+    {"screen": "journalForm", "target": "#view [data-bind=body]", "done": "try", "form": True, "part": 3},
+    {"screen": "journalForm", "target": "#view [data-act=saveJournal]", "done": "tap", "form": True, "part": 3},
     {"screen": "journal", "target": "#tabs [data-tab=settings]", "done": "tap", "part": 4},
+    {"screen": "settings", "target": "#view .theme-row", "done": "try", "part": 4},
     {"screen": "settings", "target": "#view [data-act=replayTutorial]", "done": "next", "part": 4},
 ]
 TUTORIAL_STEPS = len(TUTORIAL)
@@ -122,9 +134,11 @@ TUTORIAL_PARTS = TUTORIAL[-1]["part"] + 1
 
 @screen("tutorial")
 def tutorial_card(c, p):
-    """教學的小卡片:標題、一句話、小圓點、返回 / 下一步(要點分頁的步驟改成「點 …」的提示)
-    The tour's small card: title, one sentence, dots, Back / Next (on a "tap" step a "Tap …" hint
-    replaces Next, so there is always exactly one way forward)."""
+    """教學的小卡片:標題、一句話、小圓點、返回 / 下一步(要自己按的步驟改成「點這裡」的提示)。
+    lost = 畫面上找不到目標(例如被另一支手機刪掉了),給「下一步」才不會卡住
+    The tour's small card: title, one sentence, dots, Back / Next (on a "tap" step a "Tap it" hint
+    replaces Next, so there is always exactly one way forward). lost = the target isn't on the
+    screen (e.g. another phone deleted it): show Next so nobody gets stuck."""
     i = p.get("step")
     if not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < TUTORIAL_STEPS:
         raise ValueError("Unknown tutorial step")
@@ -132,7 +146,7 @@ def tutorial_card(c, p):
     title, text = t("tut")[i]
     skip = "" if last else f'<button class="skip" data-tut="skip">{esc(t("tut_skip"))}</button>'
     back = f'<button class="prev" data-tut="back">{esc(t("tut_back"))}</button>' if i else ""
-    if step["done"] == "tap":
+    if step["done"] == "tap" and p.get("lost") is not True:
         forward = f'<span class="tap-hint">👇 {esc(t("tut_tap"))}</span>'
     else:
         forward = f'<button class="next" data-tut="next">{esc(t("tut_done") if last else t("tut_next"))}</button>'

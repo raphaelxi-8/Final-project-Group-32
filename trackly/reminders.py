@@ -29,8 +29,9 @@ LATE_OK = timedelta(minutes=15)     # 中午提醒最多晚多久還發 / how la
 # The colour of the small dot on each widget row (a bit deeper than the app's category pills,
 # so it shows on the light row cards)
 TASK_DOT = {"Study": "#8D7BC4", "Life": "#E89BBE", "Health": "#7EA6DB", categories.OTHERS: "#E6C35C"}
-# 自訂類別依序用的顏色,和 views/ui.py 的 CUSTOM_COLORS 一樣
-# Colours used in order for custom categories, the same as CUSTOM_COLORS in views/ui.py
+# 沒選過顏色的自訂類別依序用的顏色,和 views/ui.py 的 CUSTOM_COLORS 一樣(選過的用 categories.COLORS)
+# Used in order for custom categories without a picked colour, the same as CUSTOM_COLORS in
+# views/ui.py (picked colours are in categories.COLORS)
 CUSTOM_DOT = ("#CBB8F0", "#B8E0D2", "#F7C9B6", "#BCD3F5", "#F2D0E8", "#D8E7B4", "#F3E1A6", "#C6C1E6")
 
 
@@ -128,26 +129,30 @@ def argb(hex_color):
     return value - (1 << 32) if value >= 1 << 31 else value
 
 
-def task_color(category, custom=()):
-    """任務類別的顏色("#RRGGBB"):內建的有自己的顏色,自訂的照順序挑,不認得的算 Others
-    A task category's colour ("#RRGGBB"): built-in ones have their own, custom ones are picked
-    by position, unknown ones count as Others."""
+def task_color(category, custom=(), looks=None):
+    """任務類別的顏色("#RRGGBB"):內建的有自己的顏色,自訂的用使用者選的(looks),沒選過就照順序挑,
+    不認得的算 Others
+    A task category's colour ("#RRGGBB"): built-in ones have their own, custom ones use the one the
+    user picked (looks) or else go by position, unknown ones count as Others."""
     key = categories.task_key(category, custom)
     if key in TASK_DOT:
         return TASK_DOT[key]
+    if looks and key in looks:
+        return categories.COLORS[looks[key]["color"]]
     # % len(...):自訂類別比顏色多時從頭再用 / "%" wraps around when there are more categories than colours
     return CUSTOM_DOT[list(custom).index(key) % len(CUSTOM_DOT)]
 
 
-def widget_rows(tasks, day, custom=()):
+def widget_rows(tasks, day, custom=(), looks=None):
     """桌面小工具的列:這天還沒完成的任務,有時間的照時間排,沒時間的放最後;
-    color 是左邊小圓點的顏色(Android 的顏色數字);custom = 使用者自訂的任務類別
+    color 是左邊小圓點的顏色(Android 的顏色數字);custom = 使用者自訂的任務類別,looks = 它們的圖示和顏色
     The widget's rows: that day's unfinished tasks, timed ones by time, untimed ones last;
-    color is the row dot's colour (an Android colour number); custom = the user's own task categories."""
+    color is the row dot's colour (an Android colour number); custom = the user's own task categories,
+    looks = their icons and colours."""
     rows = _unfinished_today(tasks, day)
     rows.sort(key=lambda x: (not x["start"], x["start"], x["id"]))
     return [{"id": x["id"], "title": x["title"], "start": x["start"],
-             "color": argb(task_color(x.get("category", ""), custom))} for x in rows]
+             "color": argb(task_color(x.get("category", ""), custom, looks))} for x in rows]
 
 
 def widget_header(tasks, day, lang):

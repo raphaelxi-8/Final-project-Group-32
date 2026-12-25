@@ -31,7 +31,7 @@ from android import R
 from android.os import Build
 from android.view import KeyEvent, View, ViewGroup, WindowManager
 from android.webkit import ValueCallback, WebChromeClient, WebView
-from androidx.core.view import OnApplyWindowInsetsListener, ViewCompat
+from androidx.core.view import OnApplyWindowInsetsListener, ViewCompat, WindowInsetsCompat
 from java import Override, cast, dynamic_proxy, jboolean, jint, jvoid, static_proxy
 from java.lang import Runnable
 
@@ -121,12 +121,24 @@ def tell_cutout(app):
         print(f"Trackly: can't tell the page about the cutout: {e}")
 
 
+def keyboard_height(insets):
+    """鍵盤現在佔多高(像素),沒打開就是 0 / how tall the keyboard is right now (pixels), 0 when closed"""
+    try:
+        return insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+    except Exception as e:                       # 量不到就照舊,不要當掉 / can't tell: as before, never crash
+        print(f"Trackly: can't measure the keyboard: {e}")
+        return 0
+
+
 class NoMargins(dynamic_proxy(OnApplyWindowInsetsListener)):
     """Briefcase 的 MainActivity 會把畫面往內縮「狀態列 + 鏡頭挖孔」那麼多;
     狀態列藏起來後,挖孔那一截還在,就變成上面一條白邊。全螢幕時一律不留邊。
     Briefcase's MainActivity shrinks the screen by "status bar + camera cutout" (insets).
     With the status bar hidden the cutout part is still there and shows as a white strip
     at the top, so in full screen we always set the margins to zero.
+    只有鍵盤打開時,下面留出鍵盤的高度:網頁變矮,正在打字的欄位和「儲存」才不會被蓋住。
+    Only while the keyboard is open, the bottom margin is the keyboard's height: the page gets shorter,
+    so the field being typed in and Save aren't hidden behind it.
     挖孔的高度改由 tell_cutout 交給網頁 / the cutout's height goes to the page instead (tell_cutout)."""
 
     def __init__(self, app):
@@ -135,7 +147,7 @@ class NoMargins(dynamic_proxy(OnApplyWindowInsetsListener)):
 
     def onApplyWindowInsets(self, view, insets):
         params = cast(ViewGroup.MarginLayoutParams, view.getLayoutParams())
-        params.setMargins(0, 0, 0, 0)
+        params.setMargins(0, 0, 0, keyboard_height(insets))
         view.setLayoutParams(params)
         cutout = insets.getDisplayCutout()       # 沒有挖孔(或手機橫放)就是 None 或 0 / None or 0 without one (or in landscape)
         # 手機的像素 ÷ density = 網頁的 px / phone pixels ÷ density = the page's px

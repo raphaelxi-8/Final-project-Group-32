@@ -72,7 +72,7 @@
 | `db.py` | **檔案櫃**:所有資料的讀寫與檢查(例如「金額要大於 0」) |
 | `views/` | **畫家**:每個分頁一個檔案(`home.py`、`checklist.py`、`expense.py`…),每個畫面一個 Python 函式,回傳該畫面的 HTML;共用的小工具在 `views/ui.py` |
 | `categories.py` | **類別規則**:任務 / 支出 / 收入類別,不認得的類別一律算 Others |
-| `moods.py` | **心情規則**:四個內建表情、可以選的 emoji、檢查「剛好一個 emoji」 |
+| `moods.py` | **心情規則**:四個內建 emoji(😊 😌 😴 😢)、可以選的 emoji、檢查「剛好一個 emoji」 |
 | `i18n.py` | **字典**:所有介面文字,中文 `ZH`、英文 `EN`,還有錯誤訊息的中文版 |
 | `static/style.css` | **外觀**:設計稿的顏色、大小、間距(最上面的 `--accent` 就是主色紫色) |
 | `static/app.js` | **手機端小幫手**:記得目前在哪個畫面、把點擊送給 Python、處理選照片 |

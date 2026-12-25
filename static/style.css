@@ -23,12 +23,22 @@
   --pill-life: #fad9e8;
   --pill-health: #d6e4f7;
   --pill-others: #fbefc8;
-  /* expense category badges (views/icons.py) */
-  --badge-food: #d9daef;
-  --badge-transport: #ffd2e2;
-  --badge-shopping: #d3ddf6;
-  --badge-others: #feecc8;
-  --badge-ink: #231b64;
+  /* 類別圖示的圓底與線條(Figma 的顏色,見 views/icons.py)/ category icons: circle and line colours from Figma (views/icons.py) */
+  --badge-study: #eae4fa;
+  --badge-life: #f2bdcf;
+  --badge-health: #b8d1ee;
+  --badge-food: #cbbcef;
+  --badge-transport: #f2bdcf;
+  --badge-shopping: #b8d1ee;
+  --badge-others: #f1dc91;
+  --badge-ink: #39305f;
+  /* 自己的類別可以選的六種粉彩(Figma)/ the six pastels for the user's own categories (Figma) */
+  --pick-lilac: #eae4fa;
+  --pick-pink: #f2bdcf;
+  --pick-blue: #b8d1ee;
+  --pick-yellow: #f1dc91;
+  --pick-peach: #f6cfb1;
+  --pick-mint: #b5e1cf;
   --font: "Nunito", "Noto Sans TC", system-ui, sans-serif;
   --font-tc: "Noto Sans TC", "Nunito", system-ui, sans-serif;
   --font-hand: "Caveat", cursive;
@@ -56,11 +66,20 @@
   --pill-life: #5a3346;
   --pill-health: #2f4566;
   --pill-others: #5c5130;
-  --badge-food: #463e66;
+  --badge-study: #463e66;
+  --badge-life: #5a3346;
+  --badge-health: #2f4566;
+  --badge-food: #54468a;
   --badge-transport: #5a3346;
   --badge-shopping: #2f4566;
   --badge-others: #5c5130;
   --badge-ink: #ece8ff;
+  --pick-lilac: #463e66;
+  --pick-pink: #5a3346;
+  --pick-blue: #2f4566;
+  --pick-yellow: #5c5130;
+  --pick-peach: #67452f;
+  --pick-mint: #2d5647;
   color-scheme: dark;
 }
 /* line icons are drawn in the design's ink color; lighten them on dark */
@@ -193,16 +212,22 @@ input.box {
 .option.white { background: var(--card); }
 /* 選類別清單最後的「＋ 新增自己的類別」:虛線框,像清單的最後一項
    "+ Add your own category" at the end of the category list: a dashed box, like the list's last item */
-.add-option { border: 1.5px dashed var(--accent-soft); border-radius: 16px; padding: 10px 10px 10px 14px; }
-.add-label { display: flex; align-items: center; gap: 8px; font: 500 14px/1.3 var(--font-tc); color: var(--ink); margin-bottom: 8px; }
-.add-label .plus { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+.add-option { border: 1.5px dashed var(--accent-soft); border-radius: 16px; min-height: 48px; padding: 8px 16px; width: 100%;
+  display: flex; align-items: center; gap: 10px; font: 500 15px/1.3 var(--font-tc); text-align: left; }
+.add-option .plus { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
   background: var(--accent); color: var(--accent-ink); font-size: 14px; }
-.add-row { display: flex; gap: 8px; }
-.add-row input { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 12px; background: var(--soft);
-  padding: 0 12px; font: 400 15px var(--font-tc); outline: none; }
-.add-row input:focus { outline: 2px solid var(--accent); }
-.add-row button { flex: none; height: 44px; padding: 0 16px; border-radius: 12px; background: var(--accent);
-  color: var(--accent-ink); font: 600 15px var(--font-tc); }
+/* 新增 / 編輯自己的類別(Figma「類型編輯」):預覽、圖示格子、顏色
+   Add / edit your own category (Figma's "category editor"): preview, icon grid, colours */
+.cat-preview { display: flex; flex-direction: column; align-items: center; gap: 8px; font: 700 14px/1.35 var(--font-tc);
+  text-align: center; overflow-wrap: anywhere; }
+.cat-preview .cat-glyph { width: 34px; height: 34px; }
+#cat-name { width: 100%; border: 1.5px solid var(--soft-2); }
+.cat-count { margin: 8px 0 0; font-size: 11px; }
+.pick-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px 9px; }
+.pick-icon { height: 44px; border-radius: 12px; background: var(--card); border: 1px solid var(--soft); display: grid; place-items: center; }
+.pick-icon .cat-glyph { width: 26px; height: 26px; }
+.pick-icon[aria-pressed="true"] { border: 2px solid var(--accent); }
+.pick-color { width: 44px; height: 44px; border-radius: 50%; justify-self: center; font: 400 20px var(--font); color: var(--badge-ink); }
 .option[aria-pressed="true"] { outline: 2px solid var(--accent); }
 
 /* category chips (checklist & expense filters) */
@@ -212,7 +237,7 @@ input.box {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
   font: 400 12px var(--font);
 }
-.chip5 .ico, .chip5 img { width: 22px; height: 22px; object-fit: contain; }
+.chip5 .ico, .chip5 img, .chip5 .cat-glyph { width: 22px; height: 22px; object-fit: contain; }
 .chip5[aria-pressed="true"] { background: var(--soft); }
 
 /* period tabs */
@@ -238,7 +263,12 @@ input.box {
 .list-card { background: var(--card); border: 1px solid var(--soft); border-radius: 20px; padding: 6px 12px; }
 .list-row { display: flex; align-items: center; gap: 10px; min-height: 52px; border-bottom: 1px solid var(--line); }
 .list-row:last-child { border-bottom: 0; }
-.cat-ico { width: 32px; height: 32px; border-radius: 50%; flex: none; object-fit: cover; }
+.cat-ico { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; }
+/* 線條圖:圖片是模板,顏色是 --badge-ink / the line drawing: the picture is a stencil, --badge-ink is the colour */
+.cat-glyph {
+  display: block; width: 68%; height: 68%; background: var(--badge-ink);
+  -webkit-mask: var(--glyph) center / contain no-repeat; mask: var(--glyph) center / contain no-repeat;
+}
 .pill { font: 400 11px var(--font); border-radius: 11px; padding: 3px 14px; white-space: nowrap; }
 .kebab { width: 24px; height: 32px; font-size: 16px; color: var(--ink); flex: none; }
 .empty-msg { text-align: center; color: var(--muted); padding: 24px 8px; font: 400 14px var(--font-tc); }
@@ -291,7 +321,7 @@ input.box {
 .mood-row .label { flex: 1; padding-left: 6px; min-width: 0; white-space: nowrap; font: 400 16px var(--font-tc); }
 :root:lang(en) .mood-row .label { font-size: clamp(11px, 4.4cqi, 14px); }
 .mood-btn { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; margin-right: 2px; }
-.mood-btn img { width: 28px; height: 28px; }
+.mood-btn { font-size: 27px; line-height: 1; }
 .mood-btn[aria-pressed="true"] { background: var(--soft); }
 /* 「＋」/ 自己選的 emoji:虛線圓圈,和新增類別的樣子一樣 / "＋" / the user's own emoji: a dashed circle, like "add a category" */
 .mood-more { font-size: 20px; line-height: 1; color: var(--muted); border: 1.5px dashed var(--accent-soft); }
@@ -304,7 +334,7 @@ input.box {
 /* 日記表單的心情:只有表情 / journal form moods: faces only */
 .mood-pick { display: flex; justify-content: space-between; gap: 8px; }
 .mood-pick .mood-btn { flex: 1; height: 56px; border-radius: 16px; margin: 0; background: var(--soft); }
-.mood-pick .mood-btn img { width: 34px; height: 34px; }
+.mood-pick .mood-btn { font-size: 32px; }
 .mood-pick .mood-btn[aria-pressed="true"] { background: var(--accent); }
 /* 存檔失敗時的小字 / the small "invalid" text when a save fails */
 .form-error { color: var(--danger); font: 500 13px/1.4 var(--font-tc); margin: 10px 4px 0; }
@@ -682,6 +712,7 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 .switch i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); transition: left .2s; }
 .switch[aria-checked="true"] { background: var(--accent); }
 .switch[aria-checked="true"] i { left: 23px; }
+.theme-row { cursor: pointer; }
 .theme-row .val { margin-left: auto; }
 
 /* ---- home extras ---- */

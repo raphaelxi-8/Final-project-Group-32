@@ -130,5 +130,5 @@ def test_picker_add_row_is_the_last_item_of_the_list(client):
     html = render(client, "pick", params={"kind": "expenseCategory"}, draft={"kind": "expense", "category": "Food"})
     options = html[html.index('<div class="options">'):]
     assert options.index('data-arg="Others"') < options.index('class="add-option"')
-    assert 'id="category-input"' in options and 'data-act="addCategory" data-arg="pick"' in options
+    assert 'data-act="newCat" data-arg="pick"' in options
     assert "＋" in options

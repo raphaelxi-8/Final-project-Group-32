@@ -49,6 +49,7 @@ def text_of(html):
 # Every registered screen is tested automatically; list params only for screens that need them.
 PARAMS = {
     "calendar": [{"kind": "journal"}, {"kind": "expense"}],
+    "catEdit": [{"kind": "task"}, {"kind": "expense", "from": "pick"}, {"kind": "task", "edit": "Work"}],
     "error": [{"message": "Amount must be greater than 0"}],
     "pick": [{"kind": "taskCategory"}, {"kind": "expenseCategory"}],
     "modal": [{"kind": "deleteTask"}],
@@ -493,8 +494,8 @@ def test_journal_form_moods_are_faces_only(client):
     draft = client.post("/ui/draft", json={"kind": "journal", "ui": UI}).get_json()
     html = render(client, "journalForm", draft=draft)["html"]
     moods = re.search(r'<div class="mood-pick">(.*?)</div>', html).group(1)
-    assert moods.count('class="mood-btn') == 5 and "mood-happy.svg" in moods      # 4 faces + "more"
-    assert text_of(moods).strip() == "＋"                   # no words, only the faces
+    assert moods.count('class="mood-btn') == 5 and "😊" in moods             # 4 faces + "more"
+    assert re.sub(r"\s", "", text_of(moods)) == "😊😌😴😢＋"    # no words, only the faces
     assert 'aria-label="開心"' in moods                     # the word stays for screen readers
 
 
@@ -507,9 +508,9 @@ def test_error_is_a_small_inline_line(client):
 
 def test_expense_picker_can_add_a_category(client):
     html = render(client, "pick", {"kind": "expenseCategory"}, draft={"kind": "expense", "category": "Others"})["html"]
-    assert 'id="category-input"' in html and 'data-act="addCategory" data-arg="pick"' in html
+    assert 'data-act="newCat" data-arg="pick"' in html
     income = render(client, "pick", {"kind": "expenseCategory"}, draft={"kind": "income", "category": "Salary"})["html"]
-    assert "category-input" not in income                   # income has a fixed list
+    assert "newCat" not in income                   # income has a fixed list
 
 
 # ---------- task reminders ----------
@@ -551,7 +552,7 @@ def test_checklist_chips_have_add_instead_of_others(client):
 def test_task_picker_offers_custom_and_add(client):
     client.put("/api/settings", json={"task_categories": ["Work"]})
     html = render(client, "pick", {"kind": "taskCategory"}, draft={"category": "Study"})["html"]
-    assert 'data-arg="Work"' in html and 'id="category-input"' in html
+    assert 'data-arg="Work"' in html and 'data-act="newCat"' in html
 
 
 def test_task_categories_screen(client):
@@ -561,8 +562,8 @@ def test_task_categories_screen(client):
 
 
 def test_custom_task_category_end_to_end(client):
-    # 1. 在設定加一個自己的類別(app.js 的 addCategory 也是這樣存)
-    # 1. add your own category in settings (the same call app.js's addCategory makes)
+    # 1. 在設定加一個自己的類別
+    # 1. add your own category in settings
     assert client.put("/api/settings", json={"task_categories": ["Work"]}).status_code == 200
     assert "Work" in render(client, "taskCategories")["html"]
     # 2. 任務表單的類別清單裡有它 / 2. the task form's category picker offers it
@@ -713,3 +714,25 @@ def test_category_picker_lights_up_its_forms_tab(client):
     assert render(client, "pick", {"kind": "taskCategory"}, draft={"category": "Study"})["tab"] == "tasks"
     assert render(client, "pick", {"kind": "expenseCategory"},
                   draft={"kind": "expense", "category": "Food"})["tab"] == "expense"
+
+
+# ---------- category icons (from the Figma design) ----------
+def test_category_icons_exist_and_show_in_the_pickers(client):
+    from views.icons import NAMES
+    for name in NAMES:
+        assert client.get(f"/static/img/cat-{name.lower()}.png").status_code == 200
+        assert f"--badge-{name.lower()}:" in client.get("/static/style.css").get_data(as_text=True)
+    client.post("/ui/category", json={"key": "expense_categories", "add": "Pets"})
+    for kind, form, icons in (("taskCategory", "task", ("study", "life", "health", "others")),
+                              ("expenseCategory", "expense", ("food", "transport", "shopping", "others"))):
+        draft = client.post("/ui/draft", json={"kind": form, "ui": UI}).get_json()
+        out = render(client, "pick", {"kind": kind}, draft=draft)["html"]
+        assert all(f"cat-{i}.png" in out for i in icons)
+    income = render(client, "pick", {"kind": "expenseCategory"}, draft={**draft, "kind": "income"})["html"]
+    assert "cat-glyph" not in income                       # income categories have no icons
+
+
+def test_journal_shows_the_mood_as_an_emoji(client):
+    j = client.post("/api/journals", json={"date": DAY, "mood": "tired", "title": "T", "body": "b"}).get_json()
+    assert "😴 疲倦" in render(client, "journalDetail", {"id": j["id"]})["html"]
+    assert "😴 疲倦" in render(client, "journal", ui={**UI, "jr": {"day": DAY}})["html"]

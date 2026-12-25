@@ -105,6 +105,7 @@ def render(screen, params=None, ui=None, draft=None):
 def shell():
     """整個 App 的外框(index 頁)。畫面內容之後由 /ui/render 填入。
     The outer frame of the app (the index page). Screen content is filled in later by /ui/render."""
+    db.clear_practice()                    # 沒做完就關掉的教學留下的練習資料 / leftovers of a tour that was closed halfway
     saved = db.get_settings()
     t = Translator(saved["language"])
     theme_name, font = saved["theme"], saved["font_size"]

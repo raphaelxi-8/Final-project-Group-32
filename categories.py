@@ -19,7 +19,22 @@ EXPENSE_FIXED = EXPENSE_BUILTIN + (OTHERS,)       # 不能被自訂類別重複�
 INCOME = ("Allowance", "Salary", OTHERS)
 BUILTIN = TASK + EXPENSE_FIXED + INCOME           # 所有內建名字 / every built-in name
 
+# 使用者自己的類別可以選的圖示(Figma「類型編輯」畫面;圖片是 static/img/pick-<名稱>.png)
+# The icons a user's own category can have (Figma's "category editor"; pictures: static/img/pick-<name>.png)
+ICONS = ("cup", "burger", "cake", "train", "car", "plane", "bag", "shirt", "gift", "film", "game", "music",
+         "book", "pencil", "pill", "heart", "paw", "home", "phone", "bolt", "sparkles", "leaf", "dumbbell", "star",
+         "dog", "cat", "drink", "briefcase", "guitar")
+# 可以選的六種顏色 → 甜甜圈圖和桌面小工具用的色碼(圖示圓底的粉彩色在 style.css 的 --pick-*)
+# The six colours to choose from → the shade for the donut chart and the phone widget
+# (the pastel circle behind the icon is --pick-* in style.css)
+COLORS = {"lilac": "#B9A6E8", "pink": "#EE9DBB", "blue": "#93BDEA", "yellow": "#EBCB62",
+          "peach": "#F2B27F", "mint": "#8CD0B4"}
+
 ALL = "all"                                       # 篩選「全部」的值(不是類別)/ the filter value for "everything" (not a category)
+
+
+# 存自訂類別的設定名稱 / the setting that holds each kind's custom categories
+SETTING = {"task": "task_categories", "expense": "expense_categories"}
 
 
 def is_builtin(name):

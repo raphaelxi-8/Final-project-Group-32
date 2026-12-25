@@ -6,7 +6,7 @@ import moods
 
 from . import panda
 from .ui import (IMG, PRESET_TAGS, SEARCH_ROWS, Form, add_days, esc, fmt_date, fmt_short, form, month_name,
-    mood_buttons, more_button, next_step, nl, parse, pressed, primary, screen, state_screen, title_row)
+    mood_buttons, mood_text, more_button, next_step, nl, parse, pressed, primary, screen, state_screen, title_row)
 
 
 # ================================================================= JOURNAL
@@ -17,7 +17,7 @@ def journal_card(c, j):
     # 太長就只顯示前 80 字再加 … / if it's long, show only the first 80 characters plus "…"
     body = j["body"] if len(j["body"]) <= 80 else j["body"][:80] + "…"
     tags = (f'<div class="tags">{" &nbsp;·&nbsp; ".join(esc(x) for x in j["tags"])}</div>' if j["tags"] else "")
-    mood = c.t("moods").get(j["mood"], j["mood"])
+    mood = mood_text(c, j["mood"])
     return (f'<button class="j-card" data-act="openJournal" data-arg="{j["id"]}">{photo}'
             f'<div class="meta">{fmt_short(j["date"])} {c.wd(j["date"])} &nbsp;•&nbsp; {esc(mood)}</div>'
             f'<h3>{esc(j["title"])}</h3><p>{nl(body)}</p>{tags}</button>')
@@ -170,7 +170,7 @@ def journal_detail(c, p):
       <p class="note" style="margin:14px 0 4px;font-family:var(--font)">{fmt_date(j["date"])}</p>
       <h2 style="font:700 24px var(--font-tc);margin:0">{esc(j["title"])}</h2>{photo}
       <div class="detail-body">{esc(j["body"])}</div>
-      <div class="detail-meta"><span>{esc(t("moods").get(j["mood"], j["mood"]))}</span><span>{" · ".join(esc(x) for x in j["tags"])}</span></div>
+      <div class="detail-meta"><span>{esc(mood_text(c, j["mood"]))}</span><span>{" · ".join(esc(x) for x in j["tags"])}</span></div>
       <div class="two-btn"><button class="btn soft" data-act="editJournal" data-arg="{j["id"]}">{esc(t("edit_journal"))}</button>
         <button class="btn danger" data-act="deleteJournal" data-arg="{j["id"]}">{esc(t("delete"))}</button></div></div>"""
 

@@ -24,7 +24,7 @@ def settings_screen(c, p):
 
     # 主題那一列是一個開關,不是開新畫面 / the theme row is a switch instead of opening a screen
     dark = s["theme"] == "dark"
-    theme_row = (f'<div class="set-row theme-row"><span class="ic">◐</span>{esc(t("theme"))}'
+    theme_row = (f'<div class="set-row theme-row" data-act="toggleTheme"><span class="ic">◐</span>{esc(t("theme"))}'
                  f'<span class="val">{"Dark" if dark else "Light"}</span>'
                  f'<button class="switch" role="switch" aria-checked="{pressed(dark)}" data-act="toggleTheme" '
                  f'aria-label="{esc(t("theme"))}"><i></i></button></div>')

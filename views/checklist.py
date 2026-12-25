@@ -9,8 +9,9 @@ import categories as cats
 import db
 
 from . import panda
-from .ui import (CHECK_MARK, IMG, TAG_ICON, TRASH_ICON, Ctx, Form, check_box, esc, fmt_date, form, next_step, nl,
-    panda_img, pressed, primary, screen, task_icon, title_row)
+from .icons import cat_glyph
+from .ui import (CHECK_MARK, IMG, TRASH_ICON, Ctx, Form, check_box, esc, fmt_date, form, next_step, nl,
+    panda_img, pressed, primary, screen, title_row)
 
 
 # ================================================================= CHECK LIST
@@ -45,8 +46,8 @@ def tasks_screen(c, p):
     # 每格 = (篩選值, 顯示的文字, 圖示);「全部」是固定文字,其他是類別名稱
     # Each chip = (filter value, text, icon); "All" is a fixed text, the others are category names
     chip_icons = [(cats.ALL, t("all"), f'<img class="ico" src="{IMG}icon-all.svg" alt="">')]
-    chip_icons += [(k, c.cat(k), f'<img class="ico" src="{IMG}icon-{k.lower()}.svg" alt="">') for k in cats.TASK[:-1]]
-    chip_icons += [(cats.filter_value(name), c.cat(name), TAG_ICON) for name in c.task_custom]
+    chip_icons += [(k, c.cat(k), cat_glyph(k)) for k in cats.TASK[:-1]]
+    chip_icons += [(cats.filter_value(name), c.cat(name), c.own_chip_icon("task", name)) for name in c.task_custom]
     for k, label, icon in chip_icons:
         n = sum(1 for x in day_tasks if not x["done"] and in_cat(x, k))
         count = f'<i class="count">{n}</i>' if n else ""
@@ -64,7 +65,8 @@ def tasks_screen(c, p):
 
     def pill(category):
         """類別標籤的底色(CSS 變數)/ The category label's background colour (a CSS variable)."""
-        return f"var(--pill-{cats.task_key(category).lower()})"
+        look = c.look("task", category) if category in c.task_custom else None
+        return f"var(--pick-{look['color']})" if look else f"var(--pill-{cats.task_key(category).lower()})"
 
     def row(x):
         """一個任務的一列:勾選框、名稱與時間、類別標籤、垃圾桶
@@ -77,7 +79,7 @@ def tasks_screen(c, p):
       <div class="list-row task-row {"done" if x["done"] else ""}">
         <button data-act="toggleTask" data-arg="{x["id"]}" aria-label="{esc(t("done"))}">{check_box(x["done"])}</button>
         <button class="row-main" data-act="editTask" data-arg="{x["id"]}">
-          <img class="cat-ico" src="{task_icon(x["category"])}" alt="">
+          {c.task_icon_html(x["category"])}
           <span class="row-text"><span class="t">{esc(x["title"])}</span>{sub}</span>
           <span class="pill" title="{esc(c.cat(x["category"]))}" style="background:{pill(x["category"])}">{esc(c.cat(x["category"]))}</span></button>
         <button class="trash" data-act="deleteTaskRow" data-arg="{x["id"]}" aria-label="{esc(t("delete"))}">{TRASH_ICON}</button>
@@ -138,8 +140,8 @@ def task_categories(c, p):
     Manage custom task categories (like the expense one, with task built-ins and colours)."""
     t = c.t
     rows = "".join(
-        f'<div class="list-row"><img class="cat-ico" style="width:28px;height:28px" src="{task_icon(name)}" alt="">'
-        f'<span style="flex:1">{esc(name)}</span>'
+        f'<div class="list-row"><button class="row-main" data-act="editCat" data-arg="{esc(name)}">{c.task_icon_html(name)}'
+        f'<span style="flex:1">{esc(name)}</span><span class="chev">›</span></button>'
         f'<button class="trash" data-act="removeCategory" data-arg="{esc(name)}" aria-label="{esc(t("remove"))}">{TRASH_ICON}</button></div>'
         for name in c.task_custom) or f'<p class="empty-msg">{esc(t("no_custom"))}</p>'
     builtin = "".join(f'<span class="pill" style="background:var(--pill-{k.lower()})">{esc(c.cat(k))}</span>' for k in cats.TASK)
@@ -147,8 +149,7 @@ def task_categories(c, p):
       <p class="note" style="margin:16px 0 10px">{nl(t("task_categories_sub"))}</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">{builtin}</div>
       <div class="list-card">{rows}</div>
-      <div class="tag-custom" style="margin-top:16px"><input class="box" id="category-input" maxlength="20" placeholder="{esc(t("task_category_ph"))}">
-        <button data-act="addCategory">{esc(t("add_category"))}</button></div></div></div>"""
+      <div class="form-actions" style="margin-top:20px">{primary("＋ " + t("new_category"), "newCat", extra_class="center")}</div></div></div>"""
 
 
 @screen("taskForm", tab="tasks", form=True)
@@ -184,7 +185,7 @@ def task_form(c, p):
       </div>
       {remind}
       <label class="field-label">{esc(t("category"))}</label>
-      <button class="row-input" data-act="pick" data-arg="taskCategory"><img class="cat-ico" style="width:22px;height:22px" src="{task_icon(d.get("category", ""))}" alt="">{esc(c.cat(d.get("category", "")))}<span class="chev" style="margin-left:auto">›</span></button>
+      <button class="row-input" data-act="pick" data-arg="taskCategory">{c.task_icon_html(d.get("category", ""), 22)}{esc(c.cat(d.get("category", "")))}<span class="chev" style="margin-left:auto">›</span></button>
       <label class="field-label">{esc(t("note"))}</label>
       <label class="row-input"><input data-bind="note" maxlength="300" value="{esc(d.get("note"))}"></label>
       <div class="form-actions">{primary(t("save_task"), "saveTask", extra_class="center")}{delete}</div></div></div>"""

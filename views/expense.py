@@ -5,8 +5,8 @@ import categories as cats
 import db
 
 from . import panda
-from .icons import exp_badge, exp_glyph
-from .ui import (CAT_COLOR, EX_ROWS, IMG, NARROW, NBSP, PERIODS, TAG_ICON, TRASH_ICON, Form, cat_parts, dollars, donut,
+from .icons import cat_badge, cat_glyph
+from .ui import (CAT_COLOR, EX_ROWS, IMG, NARROW, NBSP, PERIODS, TRASH_ICON, Form, cat_parts, dollars, donut,
     esc, fluid, fmt_date, fmt_short, form, money, money_fit, more_button, next_step, nl, period_label, pressed,
     primary, screen, smart, title_row)
 
@@ -122,7 +122,8 @@ def categories(c, p):
     t = c.t
     custom = c.cats.custom
     rows = "".join(
-        f'<div class="list-row">{c.exp_icon_html(name)}<span style="flex:1">{esc(name)}</span>'
+        f'<div class="list-row"><button class="row-main" data-act="editCat" data-arg="{esc(name)}">{c.exp_icon_html(name)}'
+        f'<span style="flex:1">{esc(name)}</span><span class="chev">›</span></button>'
         f'<button class="trash" data-act="removeCategory" data-arg="{esc(name)}" aria-label="{esc(t("remove"))}">{TRASH_ICON}</button></div>'
         for name in custom) or f'<p class="empty-msg">{esc(t("no_custom"))}</p>'
     builtin = "".join(f'<span class="pill" style="background:{CAT_COLOR[k]};color:#39305f">{esc(c.cat(k))}</span>' for k in cats.EXPENSE_FIXED)
@@ -130,8 +131,7 @@ def categories(c, p):
       <p class="note" style="margin:16px 0 10px">{nl(t("categories_sub"))}</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">{builtin}</div>
       <div class="list-card">{rows}</div>
-      <div class="tag-custom" style="margin-top:16px"><input class="box" id="category-input" maxlength="20" placeholder="{esc(t("category_ph"))}">
-        <button data-act="addCategory">{esc(t("add_category"))}</button></div></div></div>"""
+      <div class="form-actions" style="margin-top:20px">{primary("＋ " + t("new_category"), "newCat", extra_class="center")}</div></div></div>"""
 
 
 @screen("expense", tab="expense")
@@ -148,8 +148,8 @@ def expense_screen(c, p):
     # 每格 = (篩選值, 顯示的文字, 圖示);「全部」是固定文字,其他是類別名稱
     # Each chip = (filter value, text, icon); "All" is a fixed text, the others are category names
     chip_icons = [(cats.ALL, t("all"), f'<img class="ico" src="{IMG}icon-all.svg" alt="">')]
-    chip_icons += [(k, c.cat(k), exp_glyph(k)) for k in cats.EXPENSE_BUILTIN]
-    chip_icons += [(cats.filter_value(name), c.cat(name), TAG_ICON) for name in c.cats.custom]
+    chip_icons += [(k, c.cat(k), cat_glyph(k)) for k in cats.EXPENSE_BUILTIN]
+    chip_icons += [(cats.filter_value(name), c.cat(name), c.own_chip_icon("expense", name)) for name in c.cats.custom]
     chips = "".join(f'<button class="chip5" data-act="exCat" data-arg="{esc(k)}" aria-pressed="{pressed(c.ex_cat == k)}">'
                     f'{icon}<span class="lbl">{esc(label)}</span></button>' for k, label, icon in chip_icons)
     # 「＋ 新增」固定在這一列的最右邊(不跟著捲動),窄的手機也一定看得到
@@ -173,7 +173,7 @@ def expense_screen(c, p):
         # The list always shows the full amount and only shrinks the font: it may use at most 36%
         # of the row (row-main), so the category name still has room
         amt = sign + NBSP + money(e["amount"])
-        icon = (exp_badge("Others") if e["kind"] == "income"
+        icon = (cat_badge("Others") if e["kind"] == "income"
                 else c.exp_icon_html(e["category"]))
         rows.append(f"""
       <div class="list-row exp-row">
@@ -272,7 +272,7 @@ def expense_form(c, p):
       <label class="field-label">{esc(t("income_name") if kind == "income" else t("expense_name"))}</label>
       <label class="row-input"><input data-bind="title" maxlength="60" value="{esc(d.get("title"))}" placeholder="{esc(t("expense_name_ph"))}"><span class="chev">›</span></label>
       <label class="field-label">{esc(t("amount"))}</label>
-      <label class="row-input"><input data-bind="amount" type="number" inputmode="decimal" min="0" step="any" value="{esc(d.get("amount"))}"><span class="chev">›</span></label>
+      <label class="row-input tut-amount"><input data-bind="amount" type="number" inputmode="decimal" min="0" step="any" value="{esc(d.get("amount"))}"><span class="chev">›</span></label>
       <label class="field-label">{esc(t("date_time"))}</label>
       <div class="row-input"><input type="date" data-bind="date" value="{esc(d.get("date"))}"><input type="time" data-bind="time" value="{esc(d.get("time"))}" style="flex:0 0 96px"><span class="chev">›</span></div>
       <label class="field-label">{esc(t("category"))}</label>

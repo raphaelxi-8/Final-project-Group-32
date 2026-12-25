@@ -14,9 +14,10 @@ URL map (each route just hands off to views or db; the real work happens there):
     POST /ui/toggle        勾選任務 + 熊貓加油 / tick a task + cheer  → views.toggle_task
     POST /ui/mood          存今天心情 / save the day's mood            → db.set_mood
     POST /ui/settings      改設定 / change settings                    → db.set_settings
-    POST /ui/category      加 / 刪一個自訂類別 / add or remove one custom category → db.add_category / db.remove_category
-      (這四個可以順便帶 screen,回覆就附上重畫好的畫面 "view",手機少跑一趟)
-      (these four may also send a screen; the reply then carries the redrawn screen as "view",
+    POST /ui/category      加 / 改 / 刪一個自訂類別 / add, change or remove one custom category → db.*_category
+    POST /ui/practice      教學結束,刪掉練習資料 / the tour ended: delete practice records → db.clear_practice
+      (上面四個 toggle / mood / settings / category 可以順便帶 screen,回覆就附上重畫好的畫面 "view",手機少跑一趟)
+      (the four toggle / mood / settings / category may also send a screen; the reply then carries the redrawn screen as "view",
        saving the phone a second round trip)
     GET  /photos/<檔名>     日記照片、頭像 / journal photos and avatar
     /api/...               資料的讀寫,一律 JSON / data read-write, always JSON → db.py(詳細欄位見 / fields in API.md)
@@ -176,16 +177,28 @@ def ui_settings():
 
 @app.post("/ui/category")
 def ui_category():
-    """加或刪一個自訂類別:{"key": 哪個清單, "add": 名字} 或 {"key": ..., "remove": 名字},可順便重畫畫面
-    Add or remove one custom category: {"key": which list, "add": name} or
-    {"key": ..., "remove": name}, optionally redrawing a screen too."""
+    """加、改或刪一個自訂類別,可順便重畫畫面。key = 哪個清單
+    Add, change or remove one custom category, optionally redrawing a screen too. key = which list
+    {"key", "add": 名字 / name, "icon", "color"}      icon / color 可以不給 / are optional
+    {"key", "change": 名字 / name, "icon", "color"}   換圖示和顏色 / a new icon and colour
+    {"key", "remove": 名字 / name}"""
     data = body()
-    # 一次只能做一件事 / exactly one of the two
-    if ("add" in data) == ("remove" in data):
+    # 一次只能做一件事 / exactly one of the three
+    if sum(word in data for word in ("add", "change", "remove")) != 1:
         raise ValueError("Invalid request")
+    look = data.get("icon"), data.get("color")
     if "add" in data:
-        return with_view(data, lambda: {"settings": db.add_category(data.get("key"), data["add"])})
+        return with_view(data, lambda: {"settings": db.add_category(data.get("key"), data["add"], *look)})
+    if "change" in data:
+        return with_view(data, lambda: {"settings": db.change_category(data.get("key"), data["change"], *look)})
     return with_view(data, lambda: {"settings": db.remove_category(data.get("key"), data["remove"])})
+
+
+@app.post("/ui/practice")
+def ui_practice():
+    """教學結束(或重新開始):刪掉練習時存的資料,{"tour": 這次教學的代號}
+    The tutorial ended (or starts over): delete what was saved for practice, {"tour": this tour's code}."""
+    return jsonify({"deleted": db.clear_practice(str(body().get("tour") or "") or None)})
 
 
 @app.get("/photos/<path:name>")

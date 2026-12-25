@@ -8,7 +8,8 @@ from datetime import date
 import categories as cats
 import moods
 
-from .ui import esc, fmt_date, month_name, pressed, screen, title_row
+from .icons import pick_badge, pick_glyph
+from .ui import esc, fmt_date, month_name, pressed, primary, screen, title_row
 
 
 # 選擇清單的種類 → (草稿裡要填的欄位, 標題, 產生選項的函式)
@@ -27,9 +28,16 @@ def pick(c, p):
     Tapping one runs "pickValue" in app.js, which writes it into the draft and goes back."""
     field, title, options = PICKERS.get(p.get("kind"), PICKERS["taskCategory"])
     current = c.draft.get(field)
+    # 每個選項前面有類別的圖示(和設計稿一樣);收入類別沒有圖示
+    # Each option starts with the category's icon (as in the design); income categories have none
+    income = c.draft.get("kind") == "income"
+    def icon(name):
+        if income:
+            return ""
+        return c.exp_icon_html(name, 28) if p.get("kind") == "expenseCategory" else c.task_icon_html(name, 28)
     items = "".join(
         f'<button class="option" data-act="pickValue" data-arg="{esc(o)}" aria-pressed="{pressed(o == current)}">'
-        f'{esc(c.cat(o))}</button>' for o in options(c))
+        f'{icon(o)}{esc(c.cat(o))}</button>' for o in options(c))
     # 支出 / 任務類別:清單下面可以直接新增自己的類別(把 Others 再分細),新增後馬上選它
     # Expense / task categories: add your own right under the list (to split up Others); it's picked right away
     # 新增那一列就像清單的最後一項(虛線框 + ＋),一眼就看得到
@@ -37,14 +45,54 @@ def pick(c, p):
     add = ""
     if (p.get("kind") == "taskCategory" or
             (p.get("kind") == "expenseCategory" and c.draft.get("kind") != "income")):
-        add = (f'<div class="add-option"><label class="add-label" for="category-input">'
-               f'<span class="plus">＋</span>{esc(c.t("new_category"))}</label>'
-               f'<div class="add-row"><input id="category-input" maxlength="20" '
-               f'placeholder="{esc(c.t("task_category_ph" if p.get("kind") == "taskCategory" else "category_ph"))}"><button data-act="addCategory" data-arg="pick">'
-               f'{esc(c.t("add"))}</button></div></div>')
+        add = (f'<button class="add-option" data-act="newCat" data-arg="pick">'
+               f'<span class="plus">＋</span>{esc(c.t("new_category"))}</button>')
     return (f'<div class="screen">{title_row(c.t(title), c.t.lang == "zh")}'
             f'<p class="note" style="margin-top:28px">{esc(c.t("pick_one"))}</p>'
             f'<div class="options">{items}{add}</div></div>')
+
+
+# 新增 / 編輯自己的類別(設計稿的「類型編輯」)/ add or edit your own category (the design's "category editor")
+@screen("catEdit", tab=lambda p: "expense" if p.get("kind") == "expense" else "tasks")
+def cat_edit(c, p):
+    """名字 + 圖示 + 顏色,上面有預覽。
+    params:kind = "task" / "expense";edit = 正在改的類別(只能換圖示和顏色),沒有就是新增。
+    還沒存的選擇在 ui["cat"] = {name, icon, color}(app.js 的 catIcon / catColor / 打字時寫入)。
+    Name + icon + colour, with a preview on top.
+    params: kind = "task" / "expense"; edit = the category being changed (only its icon and colour can
+    change), none = a new one. Choices not saved yet are in ui["cat"] = {name, icon, color}
+    (written by catIcon / catColor and while typing, in app.js)."""
+    t, kind, edit = c.t, p.get("kind"), str(p.get("edit") or "")
+    if kind not in list(cats.SETTING):
+        raise ValueError("Invalid request")
+    chosen = c.ui.get("cat") if isinstance(c.ui.get("cat"), dict) else {}
+    look = (c.look(kind, edit) if edit else None) or {"icon": cats.ICONS[0], "color": next(iter(cats.COLORS))}
+    look = {"icon": chosen.get("icon") if chosen.get("icon") in cats.ICONS else look["icon"],
+            "color": chosen.get("color") if chosen.get("color") in list(cats.COLORS) else look["color"]}
+    name = str(edit or chosen.get("name") or "")[:20]
+    icons = "".join(
+        f'<button class="pick-icon" data-act="catIcon" data-arg="{i}" aria-pressed="{pressed(i == look["icon"])}" '
+        f'aria-label="{esc(t("icon_names")[i])}">{pick_glyph(i)}</button>' for i in cats.ICONS)
+    colors = "".join(
+        f'<button class="pick-color" data-act="catColor" data-arg="{k}" aria-pressed="{pressed(k == look["color"])}" '
+        f'aria-label="{esc(t("color_names")[k])}" style="background:var(--pick-{k})">{"✓" if k == look["color"] else ""}</button>'
+        for k in cats.COLORS)
+    # 名字存好就不能改:以前的紀錄是用名字記的 / a saved name is fixed: older records are stored under it
+    field = "" if edit else (
+        f'<label class="field-label" for="cat-name">{esc(t("cat_name"))}</label>'
+        f'<input class="box" id="cat-name" maxlength="20" autocomplete="off" value="{esc(name)}" '
+        f'placeholder="{esc(t("task_category_ph" if kind == "task" else "category_ph"))}">'
+        f'<p class="note cat-count"><span id="cat-count">{len(name)}</span> / 20</p>')
+    title = t("cat_edit_title") if edit else t("cat_new_task" if kind == "task" else "cat_new_expense")
+    return f"""<div class="screen"><div class="form-card">{title_row(title, t.lang == "zh")}
+      <p class="note" style="margin:14px 0 16px">{esc(t("cat_edit_sub" if edit else "cat_new_sub"))}</p>
+      <div class="cat-preview">{pick_badge(look, 72)}<b id="cat-preview" data-empty="{esc(t("cat_no_name"))}">{esc(name or t("cat_no_name"))}</b></div>
+      {field}
+      <p class="field-label">{esc(t("cat_icon"))}</p>
+      <div class="pick-grid">{icons}</div>
+      <p class="field-label">{esc(t("cat_color"))}</p>
+      <div class="pick-grid">{colors}</div>
+      <div class="form-actions" style="margin-top:24px">{primary(t("cat_save"), "saveCat", extra_class="center")}</div></div></div>"""
 
 
 # 從日記表單打開就亮 Journal,從首頁打開就亮 Home / lights up Journal from the journal form, Home from Home

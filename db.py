@@ -23,6 +23,7 @@ import math
 import os
 import re
 import sqlite3
+import time
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -720,6 +721,30 @@ def _categories(value, fixed=categories.EXPENSE_FIXED):
     return result
 
 
+def _category_looks(value):
+    """自訂類別的圖示和顏色:{哪個清單: {名字: {"icon", "color"}}}
+    Icon and colour of the user's own categories: {which list: {name: {"icon", "color"}}}."""
+    result = {}
+    if not isinstance(value, dict) or not set(value) <= set(CATEGORY_SETTINGS):
+        raise ValueError("Invalid request")
+    for key, looks in value.items():
+        if not isinstance(looks, dict) or len(looks) > MAX_CUSTOM_CATEGORIES:
+            raise ValueError("Invalid request")
+        result[key] = {_text(name, "Category", 20): _look(look) for name, look in looks.items()}
+    return result
+
+
+def _look(look):
+    """檢查一個類別的外觀 / Check one category's look."""
+    look = look if isinstance(look, dict) else {}
+    icon, color = look.get("icon"), look.get("color")
+    if icon not in categories.ICONS:
+        raise ValueError("Please choose an icon")
+    if color not in list(categories.COLORS):
+        raise ValueError("Please choose a color")
+    return {"icon": icon, "color": color}
+
+
 # 下面兩個函式「做出」檢查函式:先給條件,回傳一個只檢查那個條件的小函式
 # The next two functions *build* check functions: give them a rule and they return a
 # small function that checks just that rule
@@ -765,6 +790,7 @@ SETTINGS = {
     "monthly_budget": (0, _budget),                              # 每月預算(NT$),0 = 未設定 / monthly budget, 0 = not set
     "expense_categories": ([], _custom_categories(categories.EXPENSE_FIXED)),  # 使用者自己新增的支出類別 / the user's own expense categories
     "task_categories": ([], _custom_categories(categories.TASK)),     # 使用者自己新增的任務類別 / the user's own task categories
+    "category_looks": ({}, _category_looks),                     # 這些類別的圖示和顏色 / the icon and colour of those categories
 }
 
 
@@ -828,19 +854,89 @@ def _category_args(key, name):
     return name.strip()
 
 
-def add_category(key, name):
-    """加一個自訂類別(key 見 CATEGORY_SETTINGS),回傳全部設定;檢查規則見 _categories
-    Add one custom category (key: see CATEGORY_SETTINGS); returns all settings.
-    The rules are in _categories."""
+def _with_look(current, key, names, name=None, look=None):
+    """category_looks 的新內容:只留還在清單(names)裡的,並把 name 的外觀換成 look
+    The new category_looks: keeps only names still on the list, and gives name this look."""
+    looks = {n: v for n, v in current["category_looks"].get(key, {}).items() if n in names and n != name}
+    if look:
+        looks[name] = look
+    return {**current["category_looks"], key: looks}
+
+
+def add_category(key, name, icon=None, color=None):
+    """加一個自訂類別(key 見 CATEGORY_SETTINGS),回傳全部設定;檢查規則見 _categories。
+    icon / color 可以不給(就沒有圖示,畫面用第一個字代替)
+    Add one custom category (key: see CATEGORY_SETTINGS); returns all settings. The rules are in
+    _categories. icon / color are optional (without them the screens show the first letter)."""
     name = _category_args(key, name)
-    return _update_settings(lambda current: {key: current[key] + [name]})
+    look = {"icon": icon, "color": color} if icon is not None or color is not None else None
+
+    def changes(current):
+        names = current[key] + [name]
+        return {key: names, "category_looks": _with_look(current, key, names, name, look)}
+    return _update_settings(changes)
+
+
+def change_category(key, name, icon, color):
+    """換一個自訂類別的圖示和顏色,回傳全部設定
+    Change one custom category's icon and colour; returns all settings."""
+    name = _category_args(key, name)
+
+    def changes(current):
+        if name not in current[key]:
+            raise NotFoundError("That item no longer exists")
+        return {"category_looks": _with_look(current, key, current[key], name, {"icon": icon, "color": color})}
+    return _update_settings(changes)
 
 
 def remove_category(key, name):
     """刪一個自訂類別,回傳全部設定;已經不在了也不算錯誤
     Remove one custom category; returns all settings. It's fine if it's already gone."""
     name = _category_args(key, name)
-    return _update_settings(lambda current: {key: [c for c in current[key] if c != name]})
+
+    def changes(current):
+        names = [c for c in current[key] if c != name]
+        return {key: names, "category_looks": _with_look(current, key, names)}
+    return _update_settings(changes)
+
+
+# ---------- 教學的練習資料 / Practice records made during the tutorial ----------
+# 教學中按「儲存」會真的存檔,但只是練習:記在 kv 的 "practice" 裡,教學結束就刪掉。
+# 每筆 = [表名, id, 哪一次教學, 什麼時候];id 不會重複使用(AUTOINCREMENT),不會誤刪別筆
+# Saving during the tutorial really saves, but it's only practice: it's noted in kv "practice" and
+# deleted when the tour ends. Each note = [table, id, which tour, when]; ids are never reused
+# (AUTOINCREMENT), so nothing else can be deleted by mistake.
+PRACTICE_SECONDS = 600                     # 沒結束就關掉的教學,這麼久以後清掉 / leftovers of a tour that was closed go after this long
+
+
+def _practice(conn):
+    return json.loads(_kv_get("practice", "[]", conn))
+
+
+def add_practice(table, record_id, tour):
+    """記下這筆是練習資料 / Note that this record is only practice."""
+    with _write_transaction() as conn:
+        notes = _practice(conn) + [[table, record_id, tour, time.time()]]
+        _kv_set("practice", json.dumps(notes), conn)
+
+
+def clear_practice(tour=None):
+    """刪掉這次教學(tour)的練習資料,還有之前沒清掉的舊的;回傳刪了幾筆
+    Delete this tour's practice records plus old leftovers; returns how many were deleted."""
+    if _kv_get("practice", "[]") == "[]":
+        return 0
+    old = time.time() - PRACTICE_SECONDS
+    with _write_transaction() as conn:
+        notes = _practice(conn)
+        gone = [n for n in notes if n[2] == tour or n[3] < old]
+        for table, record_id, *_ in gone:
+            if table not in ("tasks", "expenses", "journals"):
+                raise ValueError("Invalid request")
+            conn.execute(f"DELETE FROM {table} WHERE id = ?", (record_id,))
+        _kv_set("practice", json.dumps([n for n in notes if n not in gone]), conn)
+    if any(n[0] == "tasks" for n in gone):
+        _changed("tasks")
+    return len(gone)
 
 
 # ---------- 整包資料 / 重設 / All data / reset ----------

@@ -211,7 +211,7 @@ made on another device at the same moment.
 ```json
 { "notifications": true, "notify_time": "20:00", "name": "", "avatar": "panda",
   "theme": "light", "language": "zh", "tutorial_done": false,
-  "font_size": "standard", "monthly_budget": 0, "expense_categories": [] }
+  "font_size": "standard", "monthly_budget": 0, "expense_categories": [], "category_looks": {} }
 ```
 
 | Field | Values |
@@ -225,6 +225,7 @@ made on another device at the same moment.
 | `font_size` | `small`, `standard` or `large` |
 | `monthly_budget` | number ≥ 0 (NT$); `0` = no budget |
 | `expense_categories` | your own expense categories: list of up to 8 names (max 20 characters, not Food/Transport/Shopping/Others) |
+| `category_looks` | icon and colour of your own categories: `{ "expense_categories": { "Pets": { "icon": "dog", "color": "peach" } }, "task_categories": { } }` |
 
 ## Delete all data — `POST /api/reset`
 
@@ -260,7 +261,7 @@ and gets back:
 
 Screen names are the keys of `views.SCREENS` (`home`, `tasks`, `taskForm`, `expense`, `stats`, `calendar`,
 `journal`, `journalForm`, `settings`, `nameSetup`, `welcome`, `error`, …), plus `modal` (`params.kind`)
-and `tutorial` (`params.step`, 0–8). The `ui` object carries the current filters and selected dates; anything
+and `tutorial` (`params.step`, 0–16). The `ui` object carries the current filters and selected dates; anything
 left out falls back to today / "all".
 
 `panda` (built in `views/panda.py`, lines in `i18n.py`):
@@ -342,10 +343,12 @@ nothing is changed.
 | `POST /ui/toggle` | `{ "id": 3 }` | as above: `{task, cheer, toast}` |
 | `POST /ui/mood` | `{ "date": "2026-11-18", "mood": "happy" }` (like `POST /api/mood`) | `{ "mood": "happy" }` |
 | `POST /ui/settings` | `{ "settings": { "theme": "dark" } }` (fields as in `PUT /api/settings`) | `{ "settings": { all settings } }` |
-| `POST /ui/category` | `{ "key": "expense_categories", "add": "Pets" }` or `{ "key": ..., "remove": "Pets" }` | `{ "settings": { all settings } }` |
+| `POST /ui/category` | `{ "key": "expense_categories", "add": "Pets", "icon": "dog", "color": "peach" }`, `{ "key": ..., "change": "Pets", "icon": ..., "color": ... }` or `{ "key": ..., "remove": "Pets" }` | `{ "settings": { all settings } }` |
+| `POST /ui/practice` | `{ "tour": "<this tour's code>" }` — the tutorial ended or starts over: delete what was saved for practice | `{ "deleted": 3 }` |
 
-`/ui/category` adds or removes **one** custom category; `key` is `expense_categories` or
-`task_categories`. Send exactly one of `add` / `remove`. Adding follows the same rules as the setting
+`/ui/category` adds, changes or removes **one** custom category; `key` is `expense_categories` or
+`task_categories`. Send exactly one of `add` / `change` / `remove`. `icon` is a name from `ICONS` and `color` one
+from `COLORS` (both in `categories.py`); `add` works without them, and `change` only changes the look. Adding follows the same rules as the setting
 (`400` for a duplicate, an empty or too long name, or more than 8); removing a name that is already gone
 is not an error. The server reads and saves the list in one step, so two devices adding at the same
 moment both keep their category.
