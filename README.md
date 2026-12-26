@@ -71,7 +71,7 @@ briefcase build android -u       # 改了 Python 之後也是用這行
 做好的檔案在 `build/trackly/android/gradle/app/build/outputs/apk/debug/app-debug.apk`。
 
 App 比瀏覽器版多了:
-- **提醒通知**:有開始時間的任務,在開始前 30 分鐘通知;每天中午(時間可改)如果還有沒做完的任務,也會提醒。
+- **提醒通知**:有開始時間、也打開「提醒我」的任務,在開始前 30 分鐘通知(不到 30 分鐘才新增的,就在開始時通知);每天中午(時間可改)如果還有沒做完的任務,也會提醒。
 - **桌面小工具**:在手機桌面看今天的任務,點一下就勾選完成。
 - 手機的返回鍵和畫面上的 `‹` 一樣;畫面固定直向。
 
@@ -191,7 +191,7 @@ The same Python code is packed as an Android app with [BeeWare Briefcase](https:
 
 - **Install:** send `Trackly.apk` to the phone, open it and allow the install. To update, install over the old one; **uninstalling deletes the data**. The APK is too big for this repository: ask a group member, or build it.
 - **Build:** `pip install briefcase==0.3.26`, then `briefcase create android` (first time only, downloads the Android tools) and `briefcase build android -u`. The file is `build/trackly/android/gradle/app/build/outputs/apk/debug/app-debug.apk`.
-- **Extra in the app:** a reminder 30 minutes before a task starts, a midday nudge if today has unfinished tasks (the time can be changed), and a Check List widget where a tap ticks a task.
+- **Extra in the app:** a reminder 30 minutes before a task starts if it has **Remind me** on (or right at the start, if you add it later than that), a midday nudge if today has unfinished tasks (the time can be changed), and a Check List widget where a tap ticks a task.
 
 ### How it fits together
 
