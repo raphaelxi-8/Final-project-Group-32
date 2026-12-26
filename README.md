@@ -27,17 +27,30 @@
 
 ## 在電腦上執行
 
-1. 安裝 **Python 3.9 以上**(我們用 3.13 測試)。
-2. 在專案資料夾打開終端機,安裝套件:
+1. 安裝 **[Python](https://www.python.org/downloads/) 3.9 以上**(我們用 3.13 測試)。
+2. 下載專案:在 GitHub 頁面按 **Code → Download ZIP**,下載後 **解壓縮**(在 ZIP 上按右鍵 →「解壓縮全部」)。會用 Git 的話:
    ```
-   pip install -r requirements.txt
+   git clone https://github.com/raphaelxi-8/Final-project-Group-32.git
    ```
-3. 啟動:
+3. 打開有 `app.py` 的那個資料夾,在空白處按右鍵 →「在終端機中開啟」,安裝套件(只需要做一次):
+   ```
+   python -m pip install -r requirements.txt
+   ```
+4. 啟動:
    ```
    python app.py
    ```
-4. 瀏覽器開啟 **http://127.0.0.1:5050**。按 `F12` → 切換成手機尺寸,看起來就像手機。
-5. 要停止就在終端機按 `Ctrl + C`。
+5. 看到 `Trackly is running` 之後,**不要關掉終端機**,在 **同一台電腦** 的瀏覽器開啟 **http://127.0.0.1:5050**。按 `F12` → 切換成手機尺寸,看起來就像手機。
+6. 要停止就在終端機按 `Ctrl + C`。
+
+**打不開的話:**
+
+| 看到 | 怎麼辦 |
+|---|---|
+| 瀏覽器顯示「拒絕連線」(`ERR_CONNECTION_REFUSED`) | Trackly 沒有在這台電腦上執行:重做第 4 步,終端機要一直開著。網址是 `http`(不是 `https`),最後要有 `:5050` |
+| 找不到 `python` | 把 `python` 換成 `py`(Mac 用 `python3`);還是不行就先安裝 Python,再開一個新的終端機 |
+| 找不到 `requirements.txt` 或 `app.py` | 終端機開錯資料夾:重做第 3 步 |
+| `No module named 'flask'` | 套件還沒裝好:重做第 3 步 |
 
 第一次執行會自動建立 `trackly.db`(所有資料)和 `photos/`(日記照片)。
 
@@ -168,10 +181,21 @@ The panda reacts to your mood and cheers you on. The Android app adds reminders 
 
 ### Run it on a computer
 
-1. Install **Python 3.9+** (tested on 3.13).
-2. `pip install -r requirements.txt`
-3. `python app.py`
-4. Open **http://127.0.0.1:5050** (press `F12` and switch to a phone-sized view). Stop with `Ctrl + C`.
+1. Install **[Python](https://www.python.org/downloads/) 3.9+** (tested on 3.13).
+2. Download the project: on the GitHub page press **Code → Download ZIP**, then **unzip it** (right-click → Extract All). With Git: `git clone https://github.com/raphaelxi-8/Final-project-Group-32.git`
+3. Open the folder that has `app.py` in it, right-click an empty spot → **Open in Terminal**, and install what it needs (only once): `python -m pip install -r requirements.txt`
+4. Start it: `python app.py`
+5. When it says `Trackly is running`, **keep the terminal open** and open **http://127.0.0.1:5050** in a browser on the **same computer** (press `F12` and switch to a phone-sized view).
+6. Stop with `Ctrl + C`.
+
+**If it doesn't open:**
+
+| You see | What to do |
+|---|---|
+| "Refused to connect" (`ERR_CONNECTION_REFUSED`) | Trackly isn't running on this computer: do step 4 again and keep the terminal open. The address starts with `http` (not `https`) and ends with `:5050` |
+| `python` not found | Use `py` instead of `python` (`python3` on a Mac). Still not found: install Python, then open a new terminal |
+| `requirements.txt` or `app.py` not found | The terminal is in the wrong folder: do step 3 again |
+| `No module named 'flask'` | The install didn't finish: do step 3 again |
 
 `trackly.db` (data) and `photos/` (journal photos) are created on the first run.
 Fonts come from Google Fonts, so the computer needs internet for the exact design look.
