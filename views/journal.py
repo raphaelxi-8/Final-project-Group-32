@@ -5,7 +5,8 @@ import db
 import moods
 
 from . import panda
-from .ui import (IMG, PRESET_TAGS, SEARCH_ROWS, Form, add_days, esc, fmt_date, fmt_short, form, month_name,
+from .onboarding import ideas
+from .ui import (IMG, PRESET_TAGS, SEARCH_ROWS, Form, add_days, date_limits, esc, fmt_date, fmt_short, form, month_name,
     mood_buttons, mood_text, more_button, next_step, nl, parse, pressed, primary, screen, state_screen, title_row)
 
 
@@ -81,11 +82,11 @@ def journal_form(c, p):
     thumb = draft_photo(d)
     thumb_html = f'<img class="thumb" src="{esc(thumb)}" alt="">' if thumb else ""
     return f"""<div class="screen">{title_row(t("journal_editor"))}
-      <label class="row-input j-date" style="background:var(--soft);margin-top:16px"><input type="date" data-bind="date" value="{esc(d.get("date"))}"></label>
+      <label class="row-input j-date" style="background:var(--soft);margin-top:16px"><input type="date" data-bind="date" {date_limits()} value="{esc(d.get("date"))}"></label>
       <label class="field-label">{esc(t("todays_mood"))}</label>
       <div class="mood-pick">{mood_buttons(c, d.get("mood"), "jMood", "journal")}</div>
-      <input class="box" style="margin-top:16px" data-bind="title" maxlength="80" value="{esc(d.get("title"))}" placeholder="{esc(t("journal_title_ph"))}">
-      <textarea class="box" style="margin-top:16px" data-bind="body" maxlength="5000" placeholder="{esc(t("journal_body_ph"))}">{esc(d.get("body"))}</textarea>
+      <div class="tut-fields" style="margin-top:16px"><input class="box" data-bind="title" maxlength="80" value="{esc(d.get("title"))}" placeholder="{esc(t("journal_title_ph"))}">
+        <textarea class="box" style="margin-top:16px" data-bind="body" maxlength="5000" placeholder="{esc(t("journal_body_ph"))}">{esc(d.get("body"))}</textarea>{ideas(c, "journal", p)}</div>
       <button class="photo-row" data-act="go" data-arg="photos">＋ {esc(t("choose_photo"))}{thumb_html}</button>
       <div class="tag-grid">{tags}</div>
       <div class="tag-custom"><input class="box" id="tag-input" maxlength="20" placeholder="{esc(t("tag_ph"))}"><button data-act="jAddTag">{esc(t("add"))}</button></div>

@@ -6,7 +6,8 @@ import db
 
 from . import panda
 from .icons import cat_badge, cat_glyph
-from .ui import (CAT_COLOR, EX_ROWS, IMG, NARROW, NBSP, PERIODS, TRASH_ICON, Form, cat_parts, dollars, donut,
+from .onboarding import ideas
+from .ui import (CAT_COLOR, EX_ROWS, IMG, NARROW, NBSP, PERIODS, TRASH_ICON, Form, cat_parts, date_limits, dollars, donut,
     esc, fluid, fmt_date, fmt_short, form, money, money_fit, more_button, next_step, nl, period_label, pressed,
     primary, screen, smart, title_row)
 
@@ -269,12 +270,12 @@ def expense_form(c, p):
       <label class="field-label">{esc(t("type"))}</label>
       <div class="seg"><button data-act="exKind" data-arg="expense" aria-pressed="{pressed(kind == "expense")}">{esc(t("type_expense"))}</button>
         <button data-act="exKind" data-arg="income" aria-pressed="{pressed(kind == "income")}">{esc(t("type_income"))}</button></div>
-      <label class="field-label">{esc(t("income_name") if kind == "income" else t("expense_name"))}</label>
-      <label class="row-input"><input data-bind="title" maxlength="60" value="{esc(d.get("title"))}" placeholder="{esc(t("expense_name_ph"))}"><span class="chev">›</span></label>
-      <label class="field-label">{esc(t("amount"))}</label>
-      <label class="row-input tut-amount"><input data-bind="amount" type="number" inputmode="decimal" min="0" step="any" value="{esc(d.get("amount"))}"><span class="chev">›</span></label>
+      <div class="tut-fields"><label class="field-label">{esc(t("income_name") if kind == "income" else t("expense_name"))}</label>
+        <label class="row-input"><input data-bind="title" maxlength="60" value="{esc(d.get("title"))}" placeholder="{esc(t("expense_name_ph"))}"><span class="chev">›</span></label>
+        <label class="field-label">{esc(t("amount"))}</label>
+        <label class="row-input"><input data-bind="amount" type="number" inputmode="decimal" min="0" step="any" value="{esc(d.get("amount"))}"><span class="chev">›</span></label>{ideas(c, "expense", p) if kind == "expense" else ""}</div>
       <label class="field-label">{esc(t("date_time"))}</label>
-      <div class="row-input"><input type="date" data-bind="date" value="{esc(d.get("date"))}"><input type="time" data-bind="time" value="{esc(d.get("time"))}" style="flex:0 0 96px"><span class="chev">›</span></div>
+      <div class="row-input"><input type="date" data-bind="date" {date_limits()} value="{esc(d.get("date"))}"><input type="time" data-bind="time" value="{esc(d.get("time"))}" style="flex:0 0 96px"><span class="chev">›</span></div>
       <label class="field-label">{esc(t("category"))}</label>
       <button class="row-input" data-act="pick" data-arg="expenseCategory">{c.exp_icon_html(d.get("category", ""), 22)}{esc(c.cat(d.get("category", "")))}<span class="chev" style="margin-left:auto">›</span></button>
       <label class="field-label">{esc(t("note"))}</label>
@@ -316,8 +317,17 @@ class ExpenseForm(Form):
         db.delete_expense(item_id)
 
     def after_save(self, c, item_id, saved):
-        """回到 Expense 並顯示提示 / Back to Expense with a toast."""
-        cheer = panda.cheer(c, "expense")
+        """回到 Expense 並顯示提示。畫面上的期間或類別篩選看不到這一筆的話,就換到看得到的地方
+        Back to Expense with a toast. If the period or category filter on screen would hide
+        this entry, switch to where it can be seen."""
+        cheer, show = panda.cheer(c, "expense"), {}
+        start, end = db.get_range(c.ex_period, c.ex_ref)
+        if not start <= saved["date"] <= end:
+            show["refDay"] = saved["date"]
+        group = cats.filter_value(c.cats.group(saved["category"]))
+        if c.ex_cat != cats.ALL and (saved["kind"] != "expense" or group != c.ex_cat):
+            show["cat"] = cats.ALL
+        ui = {"ex": show} if show else None
         if item_id:
-            return next_step(self.tab, "expense_updated", cheer=cheer)
-        return next_step(self.tab, "expense_added", {"amount": money(saved["amount"])}, cheer=cheer)
+            return next_step(self.tab, "expense_updated", ui=ui, cheer=cheer)
+        return next_step(self.tab, "expense_added", {"amount": money(saved["amount"])}, ui=ui, cheer=cheer)

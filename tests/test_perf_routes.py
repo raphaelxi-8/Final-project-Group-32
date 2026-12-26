@@ -13,7 +13,7 @@ import db
 DAY = datetime.date.today().isoformat()
 UI = {"day": DAY, "cl": {"date": DAY, "cat": "all", "showDone": True}}
 # /ui/render 回覆一定有的欄位 / fields every /ui/render reply has
-VIEW_KEYS = {"html", "tab", "form", "theme", "font", "lang", "tutorial_done", "needs_name", "mood", "panda", "strings"}
+VIEW_KEYS = {"html", "tab", "form", "theme", "font", "lang", "needs_welcome", "first_steps", "needs_name", "mood", "panda", "strings"}
 
 
 def add_task(client, title="Read"):

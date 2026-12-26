@@ -2,6 +2,8 @@
 These tests check that part on the laptop; no phone or Toga needed."""
 import json
 import urllib.request
+from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -59,3 +61,13 @@ def test_notif_screen_warns_when_android_blocks(client, monkeypatch):
     monkeypatch.setattr(views.settings, "notifications_blocked", lambda: True)
     r = client.post("/ui/render", json={"screen": "notif", "params": {}, "ui": {"day": "2026-11-28"}})
     assert "通知被 Android 擋住了" in r.get_json()["html"]
+
+
+def test_the_phone_app_stays_upright():
+    """手機橫放又打開鍵盤時,標題圖和分頁列之間放不下正在打字的欄位,所以手機 App 固定直放
+    With the phone sideways and the keyboard open, the field being typed in doesn't fit between the banner and the
+    tab bar, so the phone app always stays upright."""
+    android = "{http://schemas.android.com/apk/res/android}"
+    manifest = ElementTree.parse(Path(server.__file__).parents[1] / "android" / "AndroidManifest.xml")
+    screens = {a.get(android + "name"): a for a in manifest.iter("activity")}
+    assert screens["org.beeware.android.MainActivity"].get(android + "screenOrientation") == "portrait"

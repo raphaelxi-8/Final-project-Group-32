@@ -122,18 +122,13 @@ class Form:
         Starting form values: when editing, load that record from the database."""
         if item_id:
             return self.draft(c, find(c.data[self.records], item_id))
-        # 教學中:先填好範例,按儲存就會成功 / during the tutorial: an example is filled in, so Save just works
-        return {**self.draft(c, None), **(c.t("tut_example")[self.kind] if c.tour else {})}
+        return self.draft(c, None)
 
     def submit(self, c, item_id):
         """存檔(有 id 就是編輯),回傳接下來要做的事
         Save (an id means editing an existing record) and return what to do next."""
         saved = self.save(item_id, self.payload(c, c.draft))
-        reply = self.after_save(c, item_id, saved)
-        if c.tour and not item_id:         # 教學中存的只是練習,結束時會刪掉 / saved during the tour: practice, deleted at the end
-            db.add_practice(self.records, saved["id"], c.tour)
-            reply["practice"] = saved["id"]
-        return reply
+        return self.after_save(c, item_id, saved)
 
     def remove(self, item_id, where):
         """刪除:從那筆紀錄自己的頁面(表單、日記內容)刪就回到分頁;從列表那一列刪就留在原畫面
@@ -377,12 +372,18 @@ def draft_avatar(c):
 
 
 def valid_day(value, fallback):
-    """是正確的日期就回傳它,否則回傳 fallback
-    Return value if it's a valid date, otherwise fallback."""
+    """是正確的日期(而且在 App 能用的範圍內)就回傳它,否則回傳 fallback
+    Return value if it's a valid date the app works with, otherwise fallback."""
     try:
-        return parse(value).isoformat()
+        day = parse(value).isoformat()
     except (TypeError, ValueError):
         return fallback
+    return day if db.FIRST_DAY <= day <= db.LAST_DAY else fallback
+
+
+def date_limits():
+    """支出 / 日記日期框的 min / max / min and max for the expense and journal date boxes."""
+    return f'min="{db.FIRST_DAY}" max="{db.last_record_day()}"'
 
 
 # 長清單一次最多畫幾列;「顯示更多」每按一次再多這麼多列
@@ -418,8 +419,6 @@ class Ctx:
         self.day = valid_day(ui.get("day"), date.today().isoformat())
         self.ui = ui
         self.draft = draft if isinstance(draft, dict) else {}
-        # 教學中才有:這次教學的代號 / only during the tutorial: this tour's code
-        self.tour = str(ui.get("tour") or "")[:40]
         # cl = Check List、ex = Expense、jr = Journal、cal = 日曆 / calendar
         cl, ex, jr, cal = (ui.get(k) or {} for k in ("cl", "ex", "jr", "cal"))
         self.cl_date = valid_day(cl.get("date"), self.day)
@@ -445,6 +444,12 @@ class Ctx:
     @cached_property
     def settings(self):
         return db.get_settings()
+
+    @property
+    def first_steps(self):
+        """新手清單上的勾 {做好的事: 紀錄的 id};清單沒開就是 None(見 db.tick_step)
+        The ticks on the first-steps list {thing done: its record's id}; None if it isn't open (see db.tick_step)."""
+        return None if self.settings["tutorial_done"] else self.settings["first_steps"]
 
     @cached_property
     def mood(self):
@@ -571,7 +576,8 @@ def mood_buttons(c, chosen, act, kind):
         f'<button class="mood-btn" data-act="{act}" data-arg="{m}" aria-pressed="{pressed(chosen == m)}" '
         f'aria-label="{esc(names[m])}">{face}</button>' for m, face in moods.FACES.items())
     own = chosen if chosen and chosen not in moods.BASE else ""
-    return (f'{faces}<button class="mood-btn mood-more" data-act="moreMoods" data-arg="{kind}" '
+    # .faces:導覽只亮這四個表情,不含「＋」/ .faces: the guided tour lights only the four faces, not the "＋"
+    return (f'<span class="faces">{faces}</span><button class="mood-btn mood-more" data-act="moreMoods" data-arg="{kind}" '
             f'aria-pressed="{pressed(bool(own))}" aria-label="{esc(c.t("more_moods"))} {esc(own)}">{esc(own) or "＋"}</button>')
 
 

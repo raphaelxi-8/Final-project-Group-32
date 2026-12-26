@@ -10,9 +10,9 @@ author_email = "group32@example.com"
 
 [tool.briefcase.app.trackly]
 formal_name = "Trackly"
-# App icon: icons/trackly-{square,round,adaptive}-<size>.png (the panda with a book; same picture as static/img/app-icon.png)
+# App icon: icons/trackly-{square,round,adaptive}-<size>.png (the panda on the word Trackly; same picture as static/img/app-icon.png)
 icon = "icons/trackly"
-description = "Small steps, big growth. To-do list, expenses and journal in one app."
+description = "Small steps, big goals. To-do list, expenses and journal in one app."
 long_description = """Trackly combines a check list, an expense tracker and a journal.
 Everything is stored on the phone; no server or internet connection is needed."""
 # App 裡要放的程式:手機外殼 trackly/,加上原本的後端與畫面

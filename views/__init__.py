@@ -64,8 +64,8 @@ def initial_draft(kind, item_id=None, ui=None):
 # app.js 自己要顯示的提示文字(依目前語言一起送過去)
 # Toast texts that app.js shows by itself (sent along in the current language)
 CLIENT_STRINGS = ("saved", "deleted", "photo_too_large", "conn_error", "conn_hint", "server_error",
-                  "server_error_hint", "offline_toast", "item_gone", "task_added", "task_updated",
-                  "expense_added", "expense_updated", "journal_saved_toast", "task_done")
+                  "server_error_hint", "offline_toast", "item_gone", "gone_save_again", "task_added", "task_updated",
+                  "expense_added", "expense_updated", "journal_saved_toast", "task_done", "steps_later", "steps_hidden")
 
 
 def client_strings(t):
@@ -94,7 +94,9 @@ def render(screen, params=None, ui=None, draft=None):
         "theme": c.settings["theme"],
         "font": c.settings["font_size"],
         "lang": c.t.lang,
-        "tutorial_done": c.settings["tutorial_done"],
+        # 新的使用者:還沒回答過歡迎畫面 / a new user, who hasn't answered the welcome screen yet
+        "needs_welcome": not c.settings["tutorial_done"] and c.first_steps is None,
+        "first_steps": c.first_steps,           # 新手清單上的勾;沒開 = None / the ticks on the first-steps list; not open = None
         "needs_name": not c.settings["name"],   # 還沒輸入名字 → 顯示輸入名字畫面 / no name yet → show the name screen
         "mood": c.mood,
         "panda": panda.pet_config(c),           # 摸熊貓的反應(見 panda.py)/ how the panda reacts to petting (see panda.py)
@@ -105,7 +107,6 @@ def render(screen, params=None, ui=None, draft=None):
 def shell():
     """整個 App 的外框(index 頁)。畫面內容之後由 /ui/render 填入。
     The outer frame of the app (the index page). Screen content is filled in later by /ui/render."""
-    db.clear_practice()                    # 沒做完就關掉的教學留下的練習資料 / leftovers of a tour that was closed halfway
     saved = db.get_settings()
     t = Translator(saved["language"])
     theme_name, font = saved["theme"], saved["font_size"]

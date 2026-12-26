@@ -20,7 +20,7 @@ Because the UI is served by the same server, call the API with relative URLs
   This also keeps other websites out: a page on another site can make your browser send a form or
   plain text to Trackly, but for `application/json` (and for any `PUT` / `DELETE`) the browser asks
   Trackly for permission first, and Trackly never gives it.
-- **Dates** are `"YYYY-MM-DD"` (e.g. `"2026-11-18"`), exactly what `<input type="date">` gives you.
+- **Dates** are `"YYYY-MM-DD"` (e.g. `"2026-11-18"`), exactly what `<input type="date">` gives you. From 2000 to 2100; expenses and journals at most a year ahead.
 - **Times** are `"HH:MM"` 24-hour (e.g. `"09:30"`), what `<input type="time">` gives you. Optional — send `""` for no time.
 - **Edits replace the whole item.** A `PUT` must include every field, not only the changed ones
   (easiest: send the whole form again).
@@ -97,7 +97,7 @@ Call it after adding / editing / deleting an expense to refresh the cards.
 | Field | Rules |
 |---|---|
 | `title` | required, max 60 characters |
-| `amount` | number greater than 0 (always positive — use `kind` for income vs expense) |
+| `amount` | number, at least 0.01, kept to 2 decimals (always positive — use `kind` for income vs expense) |
 | `category` | required, max 30 characters (free text, e.g. "Food") |
 | `kind` | `"expense"` or `"income"` (default `"expense"`) |
 | `date` | required date |
@@ -210,20 +210,22 @@ made on another device at the same moment.
 
 ```json
 { "notifications": true, "notify_time": "20:00", "name": "", "avatar": "panda",
-  "theme": "light", "language": "zh", "tutorial_done": false,
+  "theme": "light", "language": "zh", "tutorial_done": false, "first_steps": null,
   "font_size": "standard", "monthly_budget": 0, "expense_categories": [], "category_looks": {} }
 ```
 
 | Field | Values |
 |---|---|
-| `notifications`, `tutorial_done` | `true` / `false` |
+| `notifications` | `true` / `false` |
+| `tutorial_done` | `true` once the first-steps list was finished or put away |
+| `first_steps` | the first-steps list: `null` = not open, else what is ticked so far, with the id of the record it added (`0` = no record): `{ "mood": 0, "task": 12 }`. Opened and closed by `POST /ui/steps` |
 | `notify_time` | time `"HH:MM"` |
 | `name` | nickname, 1–20 characters. Starts empty: the app asks for it on first launch |
 | `avatar` | `panda` or `photo` |
 | `theme` | `light` or `dark` |
 | `language` | `zh` or `en` |
 | `font_size` | `small`, `standard` or `large` |
-| `monthly_budget` | number ≥ 0 (NT$); `0` = no budget |
+| `monthly_budget` | number ≥ 0 (NT$), kept to 2 decimals; `0` = no budget |
 | `expense_categories` | your own expense categories: list of up to 8 names (max 20 characters, not Food/Transport/Shopping/Others) |
 | `category_looks` | icon and colour of your own categories: `{ "expense_categories": { "Pets": { "icon": "dog", "color": "peach" } }, "task_categories": { } }` |
 
@@ -254,14 +256,15 @@ and gets back:
 | `form` | `true` on screens with unsaved input (leaving asks "離開編輯畫面？") |
 | `theme`, `lang`, `font` | current theme, language and font size |
 | `needs_name` | `true` until the user has picked a name (show the `nameSetup` screen) |
-| `tutorial_done` | `false` until the tutorial was finished or skipped (show `welcome`) |
+| `needs_welcome` | `true` for a new user who hasn't chosen on the `welcome` screen yet |
+| `first_steps` | the first-steps list, as in the settings (`null` = not open) |
 | `mood` | today's mood |
 | `panda` | how the panda reacts to petting, from today's mood (see below) |
 | `strings` | the few messages `app.js` shows itself (saved / deleted / photo too large) |
 
 Screen names are the keys of `views.SCREENS` (`home`, `tasks`, `taskForm`, `expense`, `stats`, `calendar`,
 `journal`, `journalForm`, `settings`, `nameSetup`, `welcome`, `error`, …), plus `modal` (`params.kind`)
-and `tutorial` (`params.step`, 0–16). The `ui` object carries the current filters and selected dates; anything
+and `tutorial` (one card of the guided tour: `params.step`, 0–16). The `ui` object carries the current filters and selected dates; anything
 left out falls back to today / "all".
 
 `panda` (built in `views/panda.py`, lines in `i18n.py`):
@@ -308,7 +311,8 @@ A `cheer` is `{ "line": text in the current language, "img": "/static/img/panda-
 "/static/img/panda-leaves.png", "big": true | false }`; `big` (with the leaves picture) is only the
 "every task of the day is done" celebration below.
 
-Errors are the same as the data routes: `400 {"error": ...}` for invalid input, `404` if the record is gone.
+Errors are the same as the data routes: `400 {"error": ...}` for invalid input, `404` if the record is gone
+(the app then turns the form into a new entry: the next save sends `id: null`).
 
 ## Ticking a task — `POST /ui/toggle`
 
@@ -325,7 +329,7 @@ and replies:
 that made every task on its date done, `cheer.big` is `true` with `panda-leaves.png` and a celebration
 line. When it was **unticked**, `cheer` and `toast` are `null`. A missing task is `404`, a bad id `400`.
 
-## One round trip: change something and redraw — `"screen"` on `/ui/toggle`, `/ui/mood`, `/ui/settings`, `/ui/category`
+## One round trip: change something and redraw — `"screen"` on `/ui/toggle`, `/ui/mood`, `/ui/settings`, `/ui/category`, `/ui/steps`
 
 On a phone over Wi-Fi each request costs a network round trip, so the app sends the screen it wants
 redrawn together with the change. These routes accept the optional fields of `POST /ui/render`:
@@ -344,7 +348,7 @@ nothing is changed.
 | `POST /ui/mood` | `{ "date": "2026-11-18", "mood": "happy" }` (like `POST /api/mood`) | `{ "mood": "happy" }` |
 | `POST /ui/settings` | `{ "settings": { "theme": "dark" } }` (fields as in `PUT /api/settings`) | `{ "settings": { all settings } }` |
 | `POST /ui/category` | `{ "key": "expense_categories", "add": "Pets", "icon": "dog", "color": "peach" }`, `{ "key": ..., "change": "Pets", "icon": ..., "color": ... }` or `{ "key": ..., "remove": "Pets" }` | `{ "settings": { all settings } }` |
-| `POST /ui/practice` | `{ "tour": "<this tour's code>" }` — the tutorial ended or starts over: delete what was saved for practice | `{ "deleted": 3 }` |
+| `POST /ui/steps` | `{ "do": "start" }` opens a fresh first-steps list, `"look"` ticks "choose your look" without changing it, `"close"` puts the list away, `"remove"` puts it away and deletes the task, expense and journal entry it added | `{ "first_steps": { "mood": 0 } }`, `null` once closed |
 
 `/ui/category` adds, changes or removes **one** custom category; `key` is `expense_categories` or
 `task_categories`. Send exactly one of `add` / `change` / `remove`. `icon` is a name from `ICONS` and `color` one

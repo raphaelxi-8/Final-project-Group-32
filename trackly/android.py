@@ -77,8 +77,10 @@ class BackKey(dynamic_proxy(View.OnKeyListener)):
 
     # 有返回按鈕就點它並回傳 true(這段是在網頁裡執行的 JavaScript)
     # If there's a back button, click it and return true (this is JavaScript run inside the page)
-    # 教學中:先按卡片上的「返回」/ during the tutorial: the card's Back button comes first
+    # 導覽中:先按卡片上的「返回」,沒有就按「晚點再做」
+    # During the guided tour: the card's Back button, or else its Later
     PRESS_BACK = ("(function(){var b=document.querySelector('#tutorial:not([hidden]) [data-tut=back]')"
+                  "||document.querySelector('#tutorial:not([hidden]) [data-tut=later]')"
                   "||document.querySelector('#view [data-act=back]');"
                   "if(b){b.click();return true}return false})()")
 

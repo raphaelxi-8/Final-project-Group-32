@@ -268,12 +268,6 @@ def test_modals(client, kind, text):
     assert text in render(client, "modal", {"kind": kind})["html"]
 
 
-def test_welcome_flag(client):
-    assert render(client, "home")["tutorial_done"] is False
-    client.put("/api/settings", json={"tutorial_done": True})
-    assert render(client, "home")["tutorial_done"] is True
-
-
 @pytest.mark.parametrize("message, zh", [
     ("Task name is required", "任務名稱不能空白。"),
     ("Amount must be greater than 0", "金額必須大於 0。"),
@@ -413,11 +407,6 @@ def test_home_change_photo_and_todo_badge(client):
 def test_toast_strings_sent_to_app(client):
     s = render(client, "home")["strings"]
     assert s["task_added"] == "已新增任務" and "{amount}" in s["expense_added"]
-
-
-def test_tutorial_done_screen(client):
-    html = render(client, "tutorialDone")["html"]
-    assert "準備好了！" in html and html.count("<button") == 1 and 'data-act="finishTutorialDone"' in html
 
 
 def test_avatar_choices_include_upload(client):

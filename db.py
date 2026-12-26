@@ -23,7 +23,6 @@ import math
 import os
 import re
 import sqlite3
-import time
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -58,6 +57,9 @@ THEMES = ("light", "dark")
 LANGUAGES = ("zh", "en")
 FONT_SIZES = ("small", "standard", "large")
 MAX_CUSTOM_CATEGORIES = 8
+# 新手清單的五件事,照這個順序(見下面的 tick_step;畫面在 views/onboarding.py)
+# The five things on the first-steps list, in this order (see tick_step below; the screens are in views/onboarding.py)
+FIRST_STEPS = ("mood", "task", "expense", "journal", "look")
 
 
 class NotFoundError(LookupError):
@@ -157,6 +159,18 @@ def init_db():
         _add_column(conn, "journals", "tags", "TEXT NOT NULL DEFAULT ''")
         _add_column(conn, "tasks", "remind", "INTEGER NOT NULL DEFAULT 0")
     _move_reminder_to_noon()
+    _drop_practice()
+
+
+def _drop_practice():
+    """一次性:舊版教學會存「練習資料」,做到一半就關掉的會留下來(記在 kv 的 "practice"),在這裡刪掉。
+    One-time: the old tutorial saved practice records. One that was closed halfway left them behind
+    (noted in kv "practice"), so they are deleted here."""
+    notes = _kv_get("practice")
+    if notes is not None:
+        _discard((table, record_id) for table, record_id, *_ in json.loads(notes))
+        with connect() as conn:
+            conn.execute("DELETE FROM kv WHERE key = 'practice'")
 
 
 def _move_reminder_to_noon():
@@ -239,19 +253,40 @@ def _text(value, name, max_len, required=True):
     return value
 
 
+# App 能用的第一天和最後一天;太極端的年份會讓日曆和週曆算到不存在的日期
+# The first and last day the app works with; with extreme years the calendar and the week strip
+# would run into dates that don't exist
+FIRST_DAY, LAST_DAY = "2000-01-01", "2100-12-31"
+
+
+def last_record_day():
+    """支出和日記最晚的日期:一年後(可以先記下個月的房租,但擋掉打錯的年份)
+    The latest date for an expense or journal entry: a year from now (next month's rent is fine, a mistyped year isn't)."""
+    return (date.today() + timedelta(days=365)).isoformat()
+
+
 def _date(value):
-    """一定要是真的日期,格式 YYYY-MM-DD(2026-02-30 不行)
-    Must be a real date in YYYY-MM-DD form (2026-02-30 is rejected)."""
+    """一定要是真的日期,格式 YYYY-MM-DD(2026-02-30 不行),在 FIRST_DAY 到 LAST_DAY 之間
+    Must be a real date in YYYY-MM-DD form (2026-02-30 is rejected), from FIRST_DAY to LAST_DAY."""
     value = str(value or "")
     try:
         # 先用正規表示式檢查格式,再用 strptime 檢查日期是否存在
         # First the regex checks the shape, then strptime checks the date really exists
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
             datetime.strptime(value, "%Y-%m-%d")
-            return value
+            if FIRST_DAY <= value <= LAST_DAY:
+                return value
     except ValueError:
         pass
     raise ValueError("Please enter a valid date")
+
+
+def _record_date(value):
+    """支出 / 日記的日期:最多一年後 / An expense's or journal entry's date: at most a year ahead."""
+    value = _date(value)
+    if value > last_record_day():
+        raise ValueError("The date can be at most a year from now")
+    return value
 
 
 def _time(value):
@@ -283,12 +318,16 @@ def _expense_fields(d):
         raise ValueError("Amount must be greater than 0")
     if amount > MAX_AMOUNT:
         raise ValueError("Amount is too large (max 999,999,999)")
+    # 金額只留兩位小數;0.001 會變成 $0,所以不收 / amounts keep 2 decimals; 0.001 would become $0, so it's refused
+    amount = round(amount, 2)
+    if not amount:
+        raise ValueError("Amount must be at least 0.01")
     return (
         _text(d.get("title"), "Title", 60),
         amount,
         _text(d.get("category"), "Category", 30),
         kind,
-        _date(d.get("date")),
+        _record_date(d.get("date")),
         _text(d.get("note"), "Note", 200, required=False),
         _time(d.get("time")),
     )
@@ -309,7 +348,9 @@ def add_expense(d):
             "INSERT INTO expenses (title, amount, category, kind, date, note, time) "
             "VALUES (?,?,?,?,?,?,?)", fields)
         # lastrowid = 剛剛新增那一列的 id / the id of the row just inserted
-        return dict(_get_row(conn, "expenses", cur.lastrowid))
+        saved = dict(_get_row(conn, "expenses", cur.lastrowid))
+    tick_step("expense", saved["id"])
+    return saved
 
 
 def update_expense(expense_id, d):
@@ -331,7 +372,10 @@ def get_range(period, ref_day=None):
     """ref_day 所在期間的 (起日, 迄日)。period: day / week(週一到週日) / month / year
     (first day, last day) of the period containing ref_day.
     period: day / week (Monday to Sunday) / month / year"""
-    ref = date.fromisoformat(_date(ref_day)) if ref_day else date.today()
+    if isinstance(ref_day, date):       # summary 算「上一期」時用的,不用再檢查 / from summary's "previous period"; needs no check
+        ref = ref_day
+    else:
+        ref = date.fromisoformat(_date(ref_day)) if ref_day else date.today()
     if period == "day":
         start = end = ref
     elif period == "week":
@@ -354,7 +398,7 @@ def _day_before(start):
     """期間開始的前一天,一定落在上一個同類期間裡(用來比較「比昨天 / 上週…」)
     The day before a period starts; it always falls in the previous period of the same
     kind (used for "compared with yesterday / last week…")."""
-    return (date.fromisoformat(start) - timedelta(days=1)).isoformat()
+    return date.fromisoformat(start) - timedelta(days=1)
 
 
 def _period_sums(conn, start, end):
@@ -448,6 +492,7 @@ def add_task(d):
             "VALUES (?,?,?,?,?,?,?)", fields)
         saved = _task_dict(_get_row(conn, "tasks", cur.lastrowid))
     _changed("tasks")
+    tick_step("task", saved["id"])
     return saved
 
 
@@ -565,7 +610,7 @@ def _tags(value):
 def _journal_fields(d):
     """檢查一篇日記,回傳要存的欄位 / Check one journal entry and return the columns to store."""
     return (
-        _date(d.get("date")),
+        _record_date(d.get("date")),
         moods.check(d.get("mood")),
         _text(d.get("title"), "Title", 80),
         _text(d.get("body"), "Your thoughts", 5000),
@@ -599,7 +644,9 @@ def add_journal(d):
         cur = conn.execute(
             "INSERT INTO journals (date, mood, title, body, emoji, tags, photo_path) "
             "VALUES (?,?,?,?,?,?,?)", fields + (photo,))
-        return _journal_dict(_get_row(conn, "journals", cur.lastrowid))
+        saved = _journal_dict(_get_row(conn, "journals", cur.lastrowid))
+    tick_step("journal", saved["id"])
+    return saved
 
 
 def update_journal(journal_id, d):
@@ -656,6 +703,7 @@ def get_mood(day):
 
 def set_mood(day, mood):
     _kv_set(f"mood:{_date(day)}", moods.check(mood))
+    tick_step("mood")
     return mood
 
 
@@ -692,6 +740,9 @@ def _budget(value):
         raise ValueError("Budget can't be negative")
     if value > 100_000_000:
         raise ValueError("Budget is too large")
+    # 0 = 沒有預算,所以小到會變成 0 的數字不收 / 0 means no budget, so a number that would round to 0 is refused
+    if value and not round(value, 2):
+        raise ValueError("Budget must be at least 0.01")
     return int(value) if value == int(value) else round(value, 2)
 
 
@@ -745,6 +796,17 @@ def _look(look):
     return {"icon": icon, "color": color}
 
 
+def _first_steps(value):
+    """新手清單:None = 還沒開;不然是 {做好的事: 那筆紀錄的 id}(心情和外觀沒有紀錄,記 0)
+    The first-steps list: None = not open, else {thing done: its record's id} (the mood and the
+    look have no record, so theirs is 0)."""
+    # type(n) is int:True 在 Python 也算整數,用 isinstance 會放行 / True counts as an int in Python, so isinstance would let it through
+    if value is not None and not (isinstance(value, dict) and set(value) <= set(FIRST_STEPS)
+                                  and all(type(n) is int and n >= 0 for n in value.values())):
+        raise ValueError("Invalid request")
+    return value
+
+
 # 下面兩個函式「做出」檢查函式:先給條件,回傳一個只檢查那個條件的小函式
 # The next two functions *build* check functions: give them a rule and they return a
 # small function that checks just that rule
@@ -785,7 +847,8 @@ SETTINGS = {
     "avatar_photo": ("", None),                                  # 上傳的頭像檔名(放在 photos/);只能用 avatar_data 設定 / file name of the uploaded avatar; set only via avatar_data
     "theme": ("light", _one_of(THEMES, "Unknown theme")),
     "language": ("zh", _one_of(LANGUAGES, "Unknown language")),
-    "tutorial_done": (False, _flag("tutorial_done")),
+    "tutorial_done": (False, _flag("tutorial_done")),            # 新手清單做完了,或被收起來 / the first-steps list is finished or put away
+    "first_steps": (None, _first_steps),                         # 新手清單上的勾,見 tick_step / the ticks on the first-steps list, see tick_step
     "font_size": ("standard", _one_of(FONT_SIZES, "Unknown font size")),
     "monthly_budget": (0, _budget),                              # 每月預算(NT$),0 = 未設定 / monthly budget, 0 = not set
     "expense_categories": ([], _custom_categories(categories.EXPENSE_FIXED)),  # 使用者自己新增的支出類別 / the user's own expense categories
@@ -839,7 +902,9 @@ def set_settings(d):
     An avatar photo is uploaded as avatar_data (a data URL), which sets avatar to "custom"."""
     d = dict(d)
     avatar_data = d.pop("avatar_data", None)
-    return _update_settings(lambda current: d, avatar_data)
+    # 換主題或字體大小 = 做了新手清單的「外觀」/ a new theme or text size does "the look" on the first-steps list
+    look = not {"theme", "font_size"}.isdisjoint(d)
+    return _update_settings(lambda current: {**(_ticked(current, "look") if look else {}), **d}, avatar_data)
 
 
 # 使用者可以自己加類別的設定 / the settings that hold the user's own categories
@@ -900,43 +965,55 @@ def remove_category(key, name):
     return _update_settings(changes)
 
 
-# ---------- 教學的練習資料 / Practice records made during the tutorial ----------
-# 教學中按「儲存」會真的存檔,但只是練習:記在 kv 的 "practice" 裡,教學結束就刪掉。
-# 每筆 = [表名, id, 哪一次教學, 什麼時候];id 不會重複使用(AUTOINCREMENT),不會誤刪別筆
-# Saving during the tutorial really saves, but it's only practice: it's noted in kv "practice" and
-# deleted when the tour ends. Each note = [table, id, which tour, when]; ids are never reused
-# (AUTOINCREMENT), so nothing else can be deleted by mistake.
-PRACTICE_SECONDS = 600                     # 沒結束就關掉的教學,這麼久以後清掉 / leftovers of a tour that was closed go after this long
+# ---------- 新手清單 / The first-steps list ----------
+# 教學是一張清單:五件事(FIRST_STEPS),真的做了才打勾。新增任務、支出、日記,選心情,換外觀的函式
+# 存好後都會來打勾,所以跟著導覽做、自己逛的時候做都算。勾的旁邊記下那筆紀錄的 id:導覽要亮它,
+# 完成畫面要列出它(id 不會重複使用,不會認錯別筆)。
+# The tutorial is a list of five things (FIRST_STEPS), and each is ticked only when it's really done. The
+# functions that add a task, expense or journal entry, set the mood or change the look all tick it after
+# saving, so it counts on the guided tour and when the user finds it alone. Next to the tick is that
+# record's id: the tour lights it up and the finished screen lists it (ids are never reused, so it can't
+# be mistaken for another record).
+def _ticked(settings, step, record_id=0):
+    """做了這件事之後要存的 first_steps;清單沒開或早就打勾了 = 空的 {}(不用存)
+    The first_steps to store once this thing is done; {} (nothing to store) if the list isn't open or
+    it was ticked before."""
+    steps = settings["first_steps"]
+    if settings["tutorial_done"] or steps is None or step in steps:
+        return {}
+    return {"first_steps": {**steps, step: record_id}}
 
 
-def _practice(conn):
-    return json.loads(_kv_get("practice", "[]", conn))
+def tick_step(step, record_id=0):
+    """在新手清單上打勾 / Tick a thing on the first-steps list."""
+    if _ticked(get_settings(), step):          # 清單大多時候沒開,先看一眼就好 / the list is rarely open, so look first
+        _update_settings(lambda current: _ticked(current, step, record_id))
 
 
-def add_practice(table, record_id, tour):
-    """記下這筆是練習資料 / Note that this record is only practice."""
-    with _write_transaction() as conn:
-        notes = _practice(conn) + [[table, record_id, tour, time.time()]]
-        _kv_set("practice", json.dumps(notes), conn)
+def start_first_steps():
+    """開一張新的清單(第一次使用,或在 Settings 重新播放)
+    Open a fresh list (first use, or replayed from Settings)."""
+    return _update_settings(lambda current: {"tutorial_done": False, "first_steps": {}})
 
 
-def clear_practice(tour=None):
-    """刪掉這次教學(tour)的練習資料,還有之前沒清掉的舊的;回傳刪了幾筆
-    Delete this tour's practice records plus old leftovers; returns how many were deleted."""
-    if _kv_get("practice", "[]") == "[]":
-        return 0
-    old = time.time() - PRACTICE_SECONDS
-    with _write_transaction() as conn:
-        notes = _practice(conn)
-        gone = [n for n in notes if n[2] == tour or n[3] < old]
-        for table, record_id, *_ in gone:
-            if table not in ("tasks", "expenses", "journals"):
-                raise ValueError("Invalid request")
-            conn.execute(f"DELETE FROM {table} WHERE id = ?", (record_id,))
-        _kv_set("practice", json.dumps([n for n in notes if n not in gone]), conn)
-    if any(n[0] == "tasks" for n in gone):
-        _changed("tasks")
-    return len(gone)
+def close_first_steps(remove=False):
+    """收起清單;remove = 為了清單新增的任務、支出、日記也一起刪掉
+    Put the list away; remove = also delete the task, expense and journal entry added for it."""
+    if remove:
+        steps = get_settings()["first_steps"] or {}
+        _discard((table, steps[step]) for step, table in
+                 (("task", "tasks"), ("expense", "expenses"), ("journal", "journals")) if step in steps)
+    return _update_settings(lambda current: {"tutorial_done": True, "first_steps": None})
+
+
+def _discard(records):
+    """刪掉這些 (表名, id);已經不在的就略過 / Delete these (table, id) records, skipping any already gone."""
+    delete = {"tasks": delete_task, "expenses": delete_expense, "journals": delete_journal}
+    for table, record_id in records:
+        try:
+            delete[table](record_id)
+        except NotFoundError:
+            pass
 
 
 # ---------- 整包資料 / 重設 / All data / reset ----------

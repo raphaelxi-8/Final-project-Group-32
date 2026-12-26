@@ -1,6 +1,7 @@
 """Home 分頁。
 Home tab."""
 
+from .onboarding import steps_card
 from .ui import (IMG, NARROW, cat_parts, check_box, dollars, donut, esc, fluid, fmt_date, money_fit, mood_buttons,
     period_label, screen)
 
@@ -13,8 +14,8 @@ CARD_IN = (NARROW - 36 - 13) // 2 - 20
 # ================================================================= HOME
 @screen("home", tab="home")
 def home(c, p):
-    """Home 分頁:日期、今日心情、日記照片、今天的任務、花費小卡
-    Home tab: date, today's mood, journal photo, today's tasks, spending card."""
+    """Home 分頁:(新手清單、)日期、今日心情、日記照片、今天的任務、花費小卡
+    Home tab: (the first-steps list,) date, today's mood, journal photo, today's tasks, spending card."""
     t, data, day = c.t, c.data, c.day
     # 照片卡片:今天的日記;今天沒有就用最新的一篇
     # Photo card: today's journal entry; if there's none today, the newest one
@@ -78,7 +79,7 @@ def home(c, p):
     center = (f'<b style="font:700 {mid.px}px var(--font)">{mid.text}</b>'
               f'<small style="font-size:8px;color:var(--muted)">{esc(t("total"))}</small>')
 
-    return f"""<div class="screen tight home">
+    return f"""<div class="screen tight home">{steps_card(c)}
       <section class="card home-card">
         <button class="date-pill" data-act="openCalendar" data-arg="journal">
           <img class="ico" src="{IMG}icon-calendar.svg" alt="">{fmt_date(day)}&nbsp;&nbsp;&nbsp;{c.wd(day)}</button>

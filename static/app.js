@@ -1,9 +1,9 @@
 /* Trackly 手機端的小幫手。畫面本身由 Python 畫(views/,透過 POST /ui/render)。
- * 這個檔案只負責:記住你在哪個畫面、把點擊與表單內容送給後端、顯示「已儲存」小提示、跑新手教學。
+ * 這個檔案只負責:記住你在哪個畫面、把點擊與表單內容送給後端、顯示「已儲存」小提示、跑新手導覽。
  *
  * Trackly on the phone: a thin helper. The screens themselves are drawn in Python
  * (views/, via POST /ui/render). This file only remembers where you are, sends taps
- * and form input to the backend, shows the little "saved" bubble, and runs the tutorial.
+ * and form input to the backend, shows the little "saved" bubble, and runs the guided tour.
  *
  * 整個檔案包在 (function () { ... })() 裡,變數才不會跑到全域。
  * The whole file is wrapped in (function () { ... })() so its variables stay private.
@@ -16,6 +16,22 @@
   const $ = (s, r = document) => r.querySelector(s);
   const view = $("#view");
   const scroller = $("#scroller");
+  // rect(元素) = 它在螢幕上的位置。文字大小會放大 #view(style.css 的 zoom),但沒更新的 Android WebView(Chrome 128
+  // 以前)說的位置沒有算進去,要乘回來,光圈和泡泡才會對準。真的量一個放大兩倍的方塊,就知道是不是這種
+  // rect(element) = where it is on the screen. The text size zooms #view (zoom in style.css), but an Android WebView that
+  // isn't updated (before Chrome 128) leaves that out of the positions it reports: put it back, or the light and the
+  // bubbles miss. Really measuring a box zoomed to twice its size tells us if this is one of those
+  const rect = (() => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position: absolute; width: 10px; zoom: 2";
+    document.body.append(probe);
+    const leftOut = probe.getBoundingClientRect().width < 15;
+    probe.remove();
+    return (el) => {
+      const r = el.getBoundingClientRect(), z = (leftOut && view.contains(el) && +getComputedStyle(view).zoom) || 1;
+      return new DOMRect(r.x * z, r.y * z, r.width * z, r.height * z);
+    };
+  })();
   // 照片上限 8 MB(和 db.py 一樣)/ photo limit 8 MB (same as db.py)
   const MAX_PHOTO = 8 * 1024 * 1024;
 
@@ -36,8 +52,8 @@
   //   file:   剛選的照片(還沒上傳)/ a just-picked photo (not uploaded yet)
   //   dirty:  表單有沒有改過(離開時要不要問)/ was the form changed (ask before leaving?)
   //   shown:  畫面上現在顯示的是堆疊裡的哪一個 / which stack entry is on the page right now
-  //   tut:    教學在第幾步,null = 沒在教學 / tutorial step, null = no tutorial
-  //   tutItem: 教學裡剛存的練習資料的 id / the id of the practice record just saved in the tutorial
+  //   ticks:  新手清單上的勾(Python 給的),null = 清單沒開 / the ticks on the first-steps list (from Python), null = it isn't open
+  //   tut:    導覽在第幾步,null = 沒在導覽 / the guided tour's step, null = no tour
   const state = {
     stack: [{ name: "home", params: {} }],
     ui: {
@@ -48,7 +64,7 @@
       cal: { month: today.slice(0, 7), sel: today },
     },
     draft: null, file: null, dirty: false, shown: null,
-    tut: null, tutItem: null, lastScreen: null,
+    ticks: null, tut: null, lastScreen: null,
     // Python 放在 #view 上的提示文字,離線時也有正確的語言 / texts Python put on #view, so the language is right even offline
     strings: { ...FALLBACK, ...JSON.parse(view.dataset.strings || "{}") },
     // panda:Python 給的摸熊貓設定(心情、幾下有反應、說的話)
@@ -110,6 +126,7 @@
     root.lang = r.lang === "en" ? "en" : "zh-Hant";
     state.strings = { ...FALLBACK, ...r.strings };
     state.panda = r.panda || state.panda;
+    state.ticks = r.first_steps;
     view.innerHTML = r.html;
     placed(at);
     showBusy();
@@ -160,7 +177,7 @@
     view.innerHTML = `<div class="screen state offline"><img class="panda" src="/static/img/panda-small.png" alt="">
       <h2>${esc(s[key + "_error"])}</h2><p>${esc(s[key === "conn" ? "conn_hint" : "server_error_hint"])}</p>
       <button class="btn primary center" data-act="retry">↻</button></div>`;
-    // 教學中先收起卡片,只留 ↻;連上後會再出現 / during the tour the card is put away, leaving ↻; it returns once connected
+    // 導覽中先收起卡片,只留 ↻;連上後會再出現 / during the tour the card is put away, leaving ↻; it returns once connected
     $("#tutorial").hidden = true;
     placed(top());
   }
@@ -190,7 +207,7 @@
     el.classList.remove("show"); void el.offsetWidth; el.classList.add("show");
     clearTimeout(toastTimer);
     // 同一個 toastTimer:新提示出現時,舊的「藏起來」也會取消 / same toastTimer, so a new toast also cancels the old one's hiding
-    toastTimer = setTimeout(() => { el.classList.remove("show"); toastTimer = setTimeout(() => (el.hidden = true), 250); }, big ? 3200 : 2200);
+    toastTimer = setTimeout(() => { el.classList.remove("show"); toastTimer = setTimeout(() => (el.hidden = true), 250); }, big || mark === "!" ? 3200 : 2200);
     // 等小提示滑進來再從熊貓冒愛心 / let the bubble slide in, then hearts rise from its panda
     if (big) setTimeout(() => { const img = $(".toast-panda", el); if (img) heartsFrom(img, 6); }, 260);
   }
@@ -224,12 +241,14 @@
       throw e;
     }
   }
-  // 小字放在儲存按鈕上面;沒有儲存按鈕就放在「新增」輸入框下面,都沒有(或已經離開)就用頂端小提示
-  // The line goes above the save button; without one, under the "add" input box; otherwise (or after leaving) a toast
+  // 小字放在儲存按鈕上面;沒有儲存按鈕就放在「新增」輸入框下面,都沒有(或已經離開)就用頂端小提示;
+  // 導覽中也用小提示,因為卡片會蓋住那行字
+  // The line goes above the save button; without one, under the "add" input box; otherwise (or after leaving) a toast.
+  // Also a toast during the tour, whose card would cover the line
   async function showInvalid(e, at) {
     const html = await invalidHtml(e);
     const actions = $(".form-actions", view), addRow = $(".tag-custom", view);
-    if (top() !== at || !(actions || addRow)) return warn(plain(html));
+    if (top() !== at || state.tut !== null || !(actions || addRow)) return warn(plain(html));
     view.querySelectorAll(".form-error").forEach((el) => el.remove());
     if (actions) actions.insertAdjacentHTML("beforebegin", html);
     else addRow.insertAdjacentHTML("afterend", html);
@@ -259,12 +278,12 @@
   function go(name, params = {}, form = false) { state.stack.push({ name, params, form }); return render(); }
   function setRoot(name) { state.stack = [{ name, params: {} }]; clearForm(); }
   function clearForm() { forgetPreview(); state.draft = null; state.file = null; state.dirty = false; closeModal(); }
-  // 表單改過還沒存就要離開(leaving)→ 先問「離開編輯畫面?」(教學中不問)
-  // Leaving a changed, unsaved form → ask "Leave this screen?" first (not during the tutorial)
-  // 回傳 proceed 的結果(重畫的 promise),教學才能等它畫完
-  // Returns what proceed returns (the render promise) so the tutorial can wait for it
+  // 表單改過還沒存就要離開(leaving)→ 先問「離開編輯畫面?」
+  // Leaving a changed, unsaved form → ask "Leave this screen?" first
+  // 回傳 proceed 的結果(重畫的 promise),導覽才能等它畫完
+  // Returns what proceed returns (the render promise) so the tour can wait for it
   function guard(proceed, leaving) {
-    if (leaving && state.dirty && state.tut === null) {
+    if (leaving && state.dirty) {
       return modal("leave", () => { state.dirty = false; return proceed(); });
     }
     return proceed();
@@ -282,6 +301,21 @@
       return render();
     }, at.form);
   }
+  // 瀏覽器的上一頁 = 畫面上的 ‹(和 trackly/android.py 的返回鍵一樣),表單才會先問、打的字才不會不見。
+  // 做法:點過畫面後在瀏覽紀錄多放一格,按上一頁只會用掉那一格;沒有 ‹ 的畫面(分頁)就真的離開
+  // The browser's Back = the screen's ‹ (like the back key in trackly/android.py), so a form asks first and
+  // nothing typed is lost. How: after a tap, one extra step is put in the browser's history, and Back only
+  // uses up that step; a screen without ‹ (a tab) is really left
+  function holdBack() { if (!(history.state && history.state.trackly)) history.pushState({ trackly: true }, ""); }
+  window.addEventListener("popstate", (ev) => {
+    if (ev.state && ev.state.trackly) return;           // 按了「下一頁」回到那一格 / Forward, onto the extra step
+    if ($("#modal-root").innerHTML) { holdBack(); return closeModal(); }
+    const b = $("#tutorial:not([hidden]) [data-tut=back]") || $("#tutorial:not([hidden]) [data-tut=later]") || $("[data-act=back]", view);
+    if (!b) return history.back();
+    holdBack(); b.click();
+  });
+  // 重新整理或關掉分頁:表單改過還沒存,瀏覽器會先問 / reloading or closing the tab: the browser asks first if a form has unsaved changes
+  window.addEventListener("beforeunload", (ev) => { if (state.dirty) ev.preventDefault(); });
   // 存好後離開畫面 at(連同疊在上面的);使用者已經自己離開了就不拉他回來
   // After saving, leave screen at (and anything on top of it); if the user already left, don't pull them back
   function leave(at) {
@@ -331,7 +365,6 @@
   // {root, ui, toast} = which tab to go back to (null = stay), ui changes, which bubble to show.
   // at = the screen it was done from; if the user has left it, only redraw + show the bubble
   async function follow(r, at) {
-    if (r.practice) state.tutItem = r.practice;
     if (r.root && state.stack.includes(at)) {
       setRoot(r.root);
       Object.entries(r.ui).forEach(([k, v]) => Object.assign(ui[k], v));
@@ -343,10 +376,22 @@
   // A newly picked photo (state.file) exists only in the browser: it's read as photo_data and sent with the draft
   const submit = (kind, key) => once(key, async () => {
     const at = top(), { draft, file } = state;
-    const r = await save(async () => {
-      const extra = file ? { photo_data: await API.fileToDataURL(file) } : {};
-      return post("/ui/submit", { kind, id: at.params.id ?? null, draft: { ...draft, ...extra }, ui });
-    });
+    let r;
+    try {
+      r = await save(async () => {
+        const extra = file ? { photo_data: await API.fileToDataURL(file) } : {};
+        return post("/ui/submit", { kind, id: at.params.id ?? null, draft: { ...draft, ...extra }, ui });
+      });
+    } catch (e) {
+      if (e.status !== 404 || !at.params.id || top() !== at) throw e;
+      // 編輯的時候,那筆在別的地方被刪掉了:表單變成「新增」,打的字留著,再按一次儲存就好(舊照片也已經刪了)
+      // The record was deleted elsewhere while being edited: the form becomes a new entry with the text kept,
+      // so Save works the next time (its old photo is gone too)
+      at.params = {}; state.dirty = true;
+      if (draft.photoUrl) { draft.photoUrl = ""; draft.removePhoto = false; }
+      await render();
+      return warn("gone_save_again");
+    }
     await follow(r, at);
   });
   // 刪除前先問;where = "page"(從那筆的頁面刪)或 "row"(從列表刪)
@@ -378,13 +423,12 @@
     back: () => back(),
     tab: (t) => tabTo(t),
     go: (name) => (name === "profile" ? openForm("profile", "profile") : go(name)),
-    retry: () => (state.tut === null ? render() : tutRetry()),
+    retry: () => render(),
 
     // home
     mood: (m) => once("mood", () => act("/ui/mood", { date: ui.day, mood: m })),
-    // 「＋」:更多心情(kind = "home" / "journal");教學中不打開,算點過這一步
-    // "＋": more moods (kind = "home" / "journal"); during the tour it doesn't open, it just counts as the tap
-    moreMoods: (kind) => { if (state.tut === null) return go("moodPick", { kind }); },
+    // 「＋」:更多心情(kind = "home" / "journal")/ "＋": more moods (kind = "home" / "journal")
+    moreMoods: (kind) => go("moodPick", { kind }),
     // 選了一個 emoji:首頁 → 存成今天的心情;日記 → 請 Python 檢查後放進草稿。然後回到原本的畫面
     // An emoji was picked: from Home it's saved as today's mood; from the journal form Python checks
     // it and it goes into the draft. Then back to the screen it was opened from
@@ -464,7 +508,12 @@
     saveExpense: () => submit("expense", "saveExpense"),
     deleteExpense: () => remove("expense", top().params.id, "page"),
     deleteExpenseRow: (id) => remove("expense", id, "row"),
-    saveBudget: () => once("saveBudget", () => setBudget($("#budget-input").value || 0)),
+    // 打了不是數字的東西(300-)時 value 是空的,和沒填一樣:要看 badInput,不然預算會被清掉
+    // For text that isn't a number (300-) value is empty, as if nothing was typed: without badInput the budget would be erased
+    saveBudget: () => once("saveBudget", () => {
+      const box = $("#budget-input");
+      return setBudget(box.validity.badInput ? "?" : box.value || 0);
+    }),
     clearBudget: () => once("clearBudget", () => setBudget(0)),
     // 管理類別的畫面:task = 任務類別,其他 = 支出類別 / the manage screen: task = task categories, else expense
     openCats: (kind) => go(kind === "task" ? "taskCategories" : "categories"),
@@ -543,17 +592,33 @@
       await API.resetAll(); clearForm(); toast("deleted"); await askName();
     })),
     setupAvatar: (a) => { state.draft.avatar = a; render(); },
-    // 第一次開啟存好名字後:沒看過教學就去歡迎畫面 / after the first-launch name: welcome screen if the tutorial wasn't done
+    // 第一次開啟存好名字後:新的使用者就去歡迎畫面 / after the first-launch name: the welcome screen for a new user
     saveName: () => once("saveName", async () => {
       const saved = await save(async () => API.setSettings(await profilePayload()));
-      setRoot(saved.tutorial_done ? "home" : "welcome");
+      setRoot(saved.tutorial_done || saved.first_steps ? "home" : "welcome");
       return render();
     }),
     previewLoading: () => showLoading(1800),
-    replayTutorial: () => startTour(),
-    startTutorial: () => startTour(),
-    skipTutorial: () => endTutorial(false),
-    finishTutorialDone: () => { setRoot("home"); render(); },
+
+    // 新手清單(歡迎畫面、Home 上的卡片、完成畫面、Settings)/ the first-steps list (welcome, Home's card, the last screen, Settings)
+    startSteps: () => once("startSteps", () => openSteps(true)),
+    lookAround: () => once("lookAround", () => openSteps(false)),
+    replayTutorial: () => once("replayTutorial", () => openSteps(true)),
+    firstStep: (item) => { state.tut = tutStart(item); return showTutorial(); },
+    hideSteps: () => once("hideSteps", async () => { await act("/ui/steps", { do: "close" }); toast("steps_hidden"); }),
+    seeSteps: () => { setRoot("tutorialDone"); return render(); },
+    finishSteps: () => once("finishSteps", () => closeSteps("close")),
+    removeSteps: () => modal("removeSteps", () => once("removeSteps", async () => { await closeSteps("remove"); toast("deleted"); })),
+    // 點子:填進表單。日記的只是開頭,游標移到最後讓人接著寫;其他的已經完整,導覽停一下就往「儲存」走
+    // An idea is filled into the form. A journal one is only an opening, so the cursor goes to its end to carry on;
+    // the others are complete, so after a moment the tour moves on to Save
+    idea: async (json) => {
+      Object.assign(state.draft, JSON.parse(json)); state.dirty = true;
+      await render();
+      const body = $("[data-bind=body]", view), i = state.tut;
+      if (body) { body.focus(); body.setSelectionRange(body.value.length, body.value.length); }
+      else if (i !== null) setTimeout(() => { if (state.tut === i) tutDo(tutNext); }, 700);
+    },
   };
 
   async function setBudget(value) {
@@ -589,6 +654,20 @@
   }
 
   // ---------- 事件(點擊、打字、選檔案)/ events (taps, typing, file picks) ----------
+  // 連點兩下時,第一下可能已經換了畫面:第二下碰到的是別的按鈕就不算(例如「完成」的位置換成了「開始使用」)
+  // The first of two quick taps may already have changed the screen: the second doesn't count if it lands on a
+  // different button (e.g. on Start using, where Done was a moment ago)
+  let tap = {};
+  window.addEventListener("click", (ev) => {
+    if (ev.isTrusted) holdBack();
+    if (!ev.detail || !ev.target.closest) return;       // 用鍵盤或程式按的 / pressed by a key or a script
+    const { act, tab, tut, m } = (ev.target.closest("[data-act], [data-tab], [data-tut], [data-m]") || { dataset: {} }).dataset;
+    const name = act || tab || tut || m, quick = ev.timeStamp - tap.at < 500;
+    if (quick && tap.name && name !== tap.name && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) < 30) {
+      ev.preventDefault(); ev.stopPropagation(); return;
+    }
+    tap = { name, at: ev.timeStamp, x: ev.clientX, y: ev.clientY };
+  }, true);
   // 整個頁面只有一個點擊處理:找到被點的 data-act 按鈕,執行 ACTIONS 裡的函式
   // One click handler for the whole page ("event delegation"): find the tapped
   // data-act button and run its ACTIONS function. This works even for HTML that
@@ -596,9 +675,9 @@
   document.addEventListener("click", (ev) => {
     const tabBtn = ev.target.closest("#tabs [data-tab]");
     if (tabBtn) {
-      // 教學中或還沒輸入名字時,底部分頁不能點 / bottom tabs are locked during the tutorial or the name screen
-      const onNameScreen = state.stack.some((s) => s.name === "nameSetup");
-      if (state.tut === null && !onNameScreen) tryTo(() => tabTo(tabBtn.dataset.tab));
+      // 第一次開啟的畫面沒有分頁列(見 style.css);導覽中的點擊由下面的導覽處理
+      // The first-launch screens have no tab bar (see style.css); taps during the tour are handled by the tour below
+      if (state.tut === null) tryTo(() => tabTo(tabBtn.dataset.tab));
       return;
     }
     const el = ev.target.closest("[data-act]");
@@ -609,20 +688,23 @@
     // 已經要換到別的畫面,只是還沒畫好:舊畫面上的點擊不算(例如連點兩下 ‹)
     // Already on the way to another screen that isn't drawn yet: taps on the old one don't count (e.g. a double tap on ‹)
     if (!fn || state.shown !== top()) return;
-    // 教學中點亮著的按鈕:真的執行,做完就到下一步 / during the tour a lit button really runs, then on to the next step
-    if (state.tut !== null && TUT[state.tut].done === "tap") return tutDo((i) => tutAct(i, () => fn(el.dataset.arg)));
+    // 導覽中點亮著的按鈕:真的執行,做完就到下一步(離線畫面的 ↻ 不算)
+    // During the tour a lit button really runs, then on to the next step (the offline screen's ↻ isn't one)
+    if (state.tut !== null && TUT[state.tut].done === "tap" && el.closest(".tut-ring")) return tutDo((i) => tutAct(i, () => fn(el.dataset.arg)));
     tryTo(() => fn(el.dataset.arg));
   });
   // 在輸入框按 Enter = 按旁邊的按鈕 / Enter in an input = press the button next to it
   const ENTER = { "tag-input": "jAddTag", "cat-name": "saveCat", "budget-input": "saveBudget" };
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter" && ev.key !== " ") return;
-    // 教學中只有目標和教學卡片能用鍵盤按 / during the tutorial only the target and the card take keys
-    if (state.tut !== null && !(ev.target.closest && ev.target.closest(".tut-ring, #tutorial"))) {
+    // 導覽中只有亮著的地方、卡片和離線的 ↻ 能用鍵盤按 / during the tour only what's lit, the card and the offline ↻ take keys
+    if (state.tut !== null && !(ev.target.closest && ev.target.closest(".tut-ring, #tutorial, [data-act=retry]"))) {
       ev.preventDefault(); ev.stopPropagation(); return;
     }
     // isComposing:注音 / 拼音選字時的 Enter 不算 / an Enter that only picks a character in a Chinese keyboard doesn't count
     if (ev.key !== "Enter" || ev.isComposing || state.shown !== top()) return;
+    // 導覽中在欄位按 Enter = 「下一步」/ Enter in a field during the tour = Next
+    if (state.tut !== null && ev.target.matches("input[data-bind]")) { ev.preventDefault(); return tutDo(tutNext); }
     if (ev.target.matches("[role=link][data-act]")) ev.target.click();
     const name = ENTER[ev.target.id];
     if (name) tryTo(() => ACTIONS[name]());
@@ -632,12 +714,22 @@
   view.addEventListener("input", (ev) => {
     const field = ev.target.dataset.bind;
     if (field && state.draft) { state.draft[field] = ev.target.value; state.dirty = true; }
+    // 自己打字時點子先收起來,才不會一點就蓋掉;清空了再出現 / the ideas step aside while the user's own text is in, back once it's cleared
+    const ideas = $(".ideas", view);
+    if (ideas) ideas.hidden = [...view.querySelectorAll(".tut-fields [data-bind]")].some((el) => el.value.trim());
+    tutReady();
     // 新類別的名字:預覽和字數跟著變 / a new category's name: the preview and the counter follow along
     if (ev.target.id === "cat-name") {
       const name = ui.cat.name = ev.target.value, shown = $("#cat-preview");
       shown.textContent = name.trim() || shown.dataset.empty;
       $("#cat-count").textContent = [...name].length;
     }
+  });
+  // 手機鍵盤打開後畫面變矮(Android App):正在打字的欄位還是要看得到
+  // The phone's keyboard makes the page shorter (Android app): the field being typed in must stay in sight
+  window.addEventListener("resize", () => {
+    const box = document.activeElement;
+    if (view.contains(box) && box.matches(BOXES)) box.scrollIntoView({ block: "nearest" });
   });
   // 選了日期 / 時間 / 照片(data-change="...")/ a date, time or photo was chosen (data-change="...")
   view.addEventListener("change", async (ev) => {
@@ -674,7 +766,7 @@
     }
   });
   // ---------- 左右滑動換分頁 / swipe left / right to change tab ----------
-  // 順序和底部分頁一樣;只在五個主分頁上有效(表單、教學、確認視窗裡不行)
+  // 順序和底部分頁一樣;只在五個主分頁上有效(表單、導覽、確認視窗裡不行)
   // Same order as the bottom tabs; only on the five main tabs (not in forms, the tour or pop-ups)
   const TAB_ORDER = ["tasks", "expense", "home", "journal", "settings"];
   // 從這些東西開始滑不算(它們自己會左右捲,或是在打字)
@@ -718,7 +810,7 @@
   function heartsFrom(el, n) {
     const box = fx();
     if (!box) return;
-    const r = el.getBoundingClientRect();
+    const r = rect(el);
     for (let i = 0; i < n; i++) {
       const h = document.createElement("span");
       h.className = "heart";
@@ -742,8 +834,8 @@
     b.className = "panda-bubble";
     b.textContent = pick(lines);
     box.append(b);
-    const r = panda.getBoundingClientRect();
-    const app = ($("#app") || document.documentElement).getBoundingClientRect();
+    const r = rect(panda);
+    const app = rect($("#app") || document.documentElement);
     const w = b.offsetWidth, h = b.offsetHeight, cx = r.left + r.width / 2;
     const left = Math.min(Math.max(cx - w / 2, app.left + 8), app.right - w - 8);
     // 上面放不下就放到熊貓下面 / no room above → put it below the panda
@@ -811,11 +903,25 @@
     });
   }
 
-  // ---------- 新手教學 / tutorial ----------
-  // 像一般 App 的導覽:一次只亮一個地方(.tut-ring),小卡片指著它。每一步由 Python 決定
-  // (views/onboarding.py 的 TUTORIAL,放在 #tutorial 的 data-steps)。
-  // Works like the tour in any other app: one thing lights up at a time (.tut-ring) and a small card
-  // points at it. Python decides the steps (TUTORIAL in views/onboarding.py, on #tutorial's data-steps).
+  // ---------- 新手清單與導覽 / the first-steps list and its guided tour ----------
+  // 開一張新的清單,回到 Home;guide = 從第一件事開始帶著做 / open a fresh list on Home; guide = lead through it from the first thing
+  async function openSteps(guide) {
+    state.ticks = (await post("/ui/steps", { do: "start" })).first_steps;
+    setRoot("home");
+    if (guide) state.tut = tutStart(TUT[0].item);
+    return render();
+  }
+  // 收起清單("remove" = 剛剛新增的也刪掉),回到 Home / put the list away ("remove" also deletes what was just added) and go Home
+  async function closeSteps(how) {
+    await post("/ui/steps", { do: how });
+    setRoot("home");
+    return render();
+  }
+
+  // 導覽一次只亮一個地方(.tut-ring),小卡片指著它。每一步由 Python 決定(views/onboarding.py 的 TUTORIAL,
+  // 放在 #tutorial 的 data-steps);哪些事做好了也是 Python 說的(state.ticks)。
+  // The tour lights one thing at a time (.tut-ring) and a small card points at it. Python decides the steps
+  // (TUTORIAL in views/onboarding.py, on #tutorial's data-steps) and also says what is done (state.ticks).
   const TUT = JSON.parse($("#tutorial").dataset.steps);
   // 換步驟時不理會再點一次,才不會跳兩步;失敗(例如離線)就留在這一步並說一聲
   // Taps during a step change are ignored, so a double tap can't skip a step; on failure (e.g. offline) stay and say so
@@ -825,106 +931,116 @@
     tutBusy = true;
     try { await fn(state.tut); } catch (e) { await report(e).catch(() => {}); } finally { tutBusy = false; }
   }
-  // 每次教學一個代號:Python 用它記住哪些是練習資料。同一個瀏覽器分頁重新整理後還是同一個
-  // One code per tour: Python uses it to remember which records are practice. Reloading the page keeps it
-  const tourCode = (() => {
-    const make = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
-    try { return (sessionStorage.tour = sessionStorage.tour || make()); } catch (e) { return make(); }
-  })();
-  // 刪掉練習資料;離線就過幾秒再試 / delete the practice records; when offline, try again a few seconds later
-  const clearPractice = () => post("/ui/practice", { tour: tourCode }).catch(() => { setTimeout(clearPractice, 5000); });
-  async function startTour() {
-    await clearPractice();
-    // 從今天、沒有篩選的樣子開始,練習的東西才看得到 / start on today without filters, so the practice records show up
-    Object.assign(ui, { tour: tourCode, homePeriod: "day" });
+  // 一件事從哪一步開始:它的分頁;已經在那裡就跳過。先清掉篩選,新增的東西才看得到
+  // Where a thing starts: at its tab, skipped if we're already there. Filters are cleared first, so what's added shows up
+  function tutStart(item) {
     Object.assign(ui.cl, { date: ui.day, cat: "all", showDone: true });
     Object.assign(ui.ex, { period: "day", refDay: ui.day, cat: "all", limit: ROWS });
-    ui.jr.day = ui.day; state.tutItem = null;
-    return tutGo(0, true);
+    ui.jr.day = ui.day;
+    const i = TUT.findIndex((s) => s.item === item);
+    return $(TUT[i].target).dataset.tab === top().name ? i + 1 : i;
   }
-  // 到第 i 步。已經在那個畫面就只換亮的地方(表單裡打的字會留著);表單沒開著就退到打開它的那一步。
-  // 畫不出來就留在原本那一步(↻ 會重開它)
-  // Go to step i. Already on its screen → only the light moves (typed text stays); if its form isn't open,
-  // fall back to the step that opens it. If it can't be drawn, stay on the old step (↻ reopens it)
-  async function tutGo(i, redrawIt) {
-    while (TUT[i].form && top().name !== TUT[i].screen) i--;
-    const was = state.tut, here = top().name === TUT[i].screen;
-    state.tut = i;
-    try {
-      if (here && !redrawIt) return await showTutorial();
-      if (!here) setRoot(TUT[i].screen);
-      if (await render() === undefined) state.tut = was;
-    } catch (e) { state.tut = was; light(); throw e; }
+  // 第 i 步之後:同一件事的下一步;做完了就換第一件還沒做的;都做好了 = null
+  // After step i: the same thing's next step; when it's over, the first thing not done yet; all done = null
+  function tutAfter(i) {
+    const { item } = TUT[i];
+    if (TUT[i + 1] && TUT[i + 1].item === item) return i + 1;
+    const next = TUT.findIndex((s) => s.item !== item && !(s.item in state.ticks));
+    return next < 0 ? null : next;
   }
-  const tutNext = (i) => (i < TUT.length - 1 ? tutGo(i + 1) : endTutorial(true));
-  const tutRetry = () => tutDo((i) => tutGo(i, true));
-  // 返回:已經做過、不用再做的步驟跳過 / Back: skip steps that are done and needn't be done again
-  function tutBack(i) {
-    do i--; while (i > 0 && (TUT[i].once || (TUT[i].form && top().name !== TUT[i].screen)));
-    return tutGo(Math.max(i, 0));
+  function tutGo(i) {
+    if (i !== null) { state.tut = i; return showTutorial(); }
+    state.tut = null;
+    setRoot("tutorialDone");
+    return render();
   }
-  // 真的執行亮著的按鈕(run),成功就到下一步;沒成功(離線、名稱空白…)就留在這一步
-  // Really run the lit button; if it worked, on to the next step, if not (offline, empty name…) stay on this one
+  // 真的執行亮著的按鈕(run)。先換步驟:按鈕會重畫畫面,畫好時亮的就是下一個地方;沒成功(離線、名稱空白…)就退回來
+  // Really run the lit button. The step moves first: the button redraws the screen, and then the next thing is already
+  // lit. If it didn't work (offline, empty name…) the step goes back
   async function tutAct(i, run) {
-    const next = TUT[i + 1].screen;
-    // 先換步驟:按鈕自己會重畫畫面,畫好時亮的就是下一個地方
-    // The step moves first: the button redraws the screen itself, and then the next thing is already lit
-    state.tut = i + 1;
-    try {
-      await run();
-      if (top().name !== next || $(".offline", view)) state.tut = i;
-      // 有些按鈕不會重畫(例如「＋」心情)/ some buttons don't redraw (e.g. the "＋" mood)
-      await showTutorial();
-    } catch (e) { state.tut = i; light(); throw e; }
+    const next = tutAfter(i);
+    if (next !== null) state.tut = next;
+    try { await run(); } catch (e) { state.tut = i; light(); throw e; }
+    if (next === null) return tutGo(null);
+  }
+  // 卡片上的三個按鈕。還有欄位沒填,「下一步」就把游標放過去;外觀沒有改也算做好了(就是喜歡現在這樣)
+  // The card's three buttons. Next puts the cursor in a field that is still empty, if there is one; leaving the look as
+  // it is counts as done too (they like it this way)
+  async function tutNext(i) {
+    const empty = TUT[i].done === "fill" && tutEmpty();
+    if (empty) return empty.focus();
+    if (TUT[i].item === "look" && !("look" in state.ticks)) state.ticks = (await post("/ui/steps", { do: "look" })).first_steps;
+    return tutGo(tutAfter(i));
+  }
+  const tutBack = (i) => tutGo(i - 1);
+  const tutLater = () => { state.tut = null; toast("steps_later"); return showTutorial(); };
+  $("#tutorial").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-tut]");
+    if (b) tutDo({ next: tutNext, back: tutBack, later: tutLater }[b.dataset.tut]);
+    else if (ev.target.closest(".tap-hint")) nudge();
+  });
+  // 按了別的地方:光圈跳一下,讓人看到該按哪裡 / something else was pressed: the light hops, to show what to press
+  function nudge() { spot.classList.remove("nudge"); void spot.offsetWidth; spot.classList.add("nudge"); }
+  // 亮著的欄位裡第一個還沒填的;有的話「下一步」是灰的 / the first lit field still empty; while there is one, Next is grey
+  const tutEmpty = () => [...view.querySelectorAll(".tut-ring [data-bind]")].find((el) => (el.type === "number" ? !(+el.value > 0) : !el.value.trim()));
+  function tutReady() {
+    const next = $("#tutorial [data-tut=next]");
+    if (next && state.tut !== null && TUT[state.tut].done === "fill") next.setAttribute("aria-disabled", !!tutEmpty());
   }
 
   // 把目標亮起來,並顯示卡片(每次畫好畫面都會呼叫)/ light up the target and show the card (called after every redraw)
-  const clearRing = () => document.querySelectorAll(".tut-ring").forEach((el) => el.classList.remove("tut-ring"));
   function light() {
-    clearRing();
-    const target = state.tut === null ? null : $(TUT[state.tut].target.replace("{id}", state.tutItem));
+    document.querySelectorAll(".tut-ring").forEach((el) => el.classList.remove("tut-ring"));
+    const target = state.tut === null ? null : $(TUT[state.tut].target.replace("{id}", state.ticks.task));
     if (!target) return null;
     target.classList.add("tut-ring");
-    if (view.contains(target)) target.scrollIntoView({ block: "center" });
+    if (view.contains(target)) {
+      target.scrollIntoView({ block: "center" });
+      // 放不下的高目標先看到上面 / one too tall for the space shows its top first
+      scroller.scrollTop += Math.min(rect(target).top - 10 - rect($(".brand-header")).bottom, 0);
+    }
     // 亮框的圓角跟著目標 / the lit frame follows the target's own rounded corners
     spot.style.borderRadius = Math.max(parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0, 12) + 4 + "px";
     return target;
   }
   async function showTutorial() {
+    if (!state.ticks) state.tut = null;         // 清單被收起來了,例如在另一支手機上 / the list was put away, e.g. on another phone
     const box = $("#tutorial"), i = state.tut;
     document.documentElement.classList.toggle("touring", i !== null);
     const target = light();
     if (i === null) { box.hidden = true; return; }
     if ($(".offline", view)) return;            // 連不上的畫面只有 ↻ / the "can't reach" screen only has ↻
     const { html } = await renderOn("tutorial", { step: i, lost: !target });
-    // 等回覆時教學可能已經換步或結束 / the tour may have moved on or ended while we waited
+    // 等回覆時導覽可能已經換步或結束 / the tour may have moved on or ended while we waited
     if (state.tut !== i) return;
     box.innerHTML = html;
     box.hidden = false;
-    // 用鍵盤的人:游標直接到「下一步」或亮著的分頁 / keyboard users: focus lands on Next, or on the lit tab
-    (box.querySelector("[data-tut=next]") || target || box).focus({ preventScroll: true });
+    tutReady();
+    // 用鍵盤的人:游標直接到「下一步」或亮著的地方 / keyboard users: focus lands on Next, or on what's lit
+    ($("[data-tut=next]:not([aria-disabled=true])", box) || target || box).focus({ preventScroll: true });
     followSpot();
   }
 
-  // 教學中其他地方都不能點(capture = 比其他處理先收到)。亮著的地方:分頁 / 只看的步驟 = 下一步;
-  // 按鈕、輸入框和開關是真的,交給一般的處理。離線畫面的 ↻ 一定能點
-  // During the tour nothing else can be tapped (capture = we get the click first). What's lit: a tab or a
-  // read-only step = next step; buttons, inputs and switches are real and go to the normal handlers. The
-  // offline screen's ↻ always works
+  // 導覽中其他地方都不能點(capture = 比其他處理先收到)。亮著的按鈕、欄位和開關是真的,交給一般的處理;
+  // 亮著的分頁在這裡換。離線畫面的 ↻ 一定能點
+  // During the tour nothing else can be tapped (capture = we get the click first). Lit buttons, fields and switches are
+  // real and go to the normal handlers; a lit tab is changed right here. The offline screen's ↻ always works
   document.addEventListener("click", (ev) => {
     if (state.tut === null) return;
     const t = ev.target.closest ? ev.target : ev.target.parentElement;
     if (!t || t.closest("#tutorial, #modal-root, [data-act=retry]")) return;
     const ring = t.closest(".tut-ring"), { done } = TUT[state.tut];
-    if (ring && !tutBusy && (done === "try" || (done === "tap" && t.closest("#view [data-act]")))) return;
+    if (ring && !tutBusy && (done === "fill" || done === "try" || (done === "tap" && t.closest("#view [data-act]")))) return;
     ev.preventDefault();
     ev.stopPropagation();
-    if (ring && (done === "next" || t.closest("#tabs"))) tutDo(tutNext);
+    if (ring && done === "tab") tutDo((i) => tutAct(i, () => tabTo(ring.dataset.tab)));
+    else if (!ring) nudge();
   }, true);
 
   // ---- 聚光燈和卡片的位置 / where the spotlight and the card go ----
   // 每一格畫面都對齊目標(捲動、重畫、轉向後也跟得上)/ lined up every frame (keeps up with scrolling, redraws, rotation)
   const spot = $("#tut-spot"), touch = matchMedia("(pointer: coarse)");
+  spot.addEventListener("animationend", () => spot.classList.remove("nudge"));
   let spotLoop = 0;
   function followSpot() {
     cancelAnimationFrame(spotLoop);
@@ -932,58 +1048,47 @@
       const el = $(".tut-ring"), card = $("#tutorial"), tabs = $("#tabs");
       if (state.tut === null || !el || card.hidden) { spot.hidden = true; return; }
       // #app 有 transform,所以 fixed 是相對 #app 的框 / #app has a transform, so "fixed" is relative to its frame
-      const app = $("#app").getBoundingClientRect(), r = el.getBoundingClientRect(), pad = 5, gap = 14;
+      const app = rect($("#app")), r = rect(el), pad = TUT[state.tut].done === "fill" ? 10 : 5, gap = 14;
       const left = r.left - app.left, top = r.top - app.top, bottom = r.bottom - app.top;
       Object.assign(spot.style, { left: left - pad + "px", top: top - pad + "px",
         width: r.width + pad * 2 + "px", height: r.height + pad * 2 + "px" });
       spot.hidden = false;
-      // 卡片放在目標下面;放不下就放上面。左右盡量對齊目標,但不超出畫面;箭頭指著目標的中間
-      // The card goes under the target, or above it if there's no room. It lines up with the target as far
-      // as the screen's edges allow, and its arrow points at the target's middle
+      // 在手機上打字時鍵盤佔掉下半部:卡片縮成一條,只留按鈕。seen = 鍵盤上面還看得到的高度
+      // While typing on a phone the keyboard takes the lower half: the card shrinks to one bar with just its buttons.
+      // seen = the height still visible above the keyboard
+      const typing = touch.matches && el.contains(document.activeElement) && document.activeElement.matches(BOXES);
+      card.classList.toggle("mini", typing);
+      const vv = window.visualViewport, seen = Math.min(app.height, vv ? vv.offsetTop + vv.height - app.top : app.height);
+      // 卡片放哪裡,由好到差:目標下面 → 目標上面(標題圖那裡會出現提示,先讓開)→ 下面但蓋住變暗的分頁列 →
+      // 上面但蓋住標題圖 → 比較空的那邊。打字時貼著鍵盤,除非正在打的那一格就在那裡
+      // Where the card goes, best first: under the target → above it (clear of the banner, where messages pop up) →
+      // under it, over the dimmed tab bar → above it, over the banner → the side with more room.
+      // While typing it sits on the keyboard, unless the field being typed in is right there
       const w = card.offsetWidth, h = card.offsetHeight, mid = left + r.width / 2;
-      const head = $(".brand-header").getBoundingClientRect().bottom - app.top, tabsTop = tabs.getBoundingClientRect().top - app.top;
-      // 在手機上打字時,鍵盤會蓋住下半部:上面放得下就放上面,才按得到「下一步」
-      // While typing on a phone the keyboard covers the lower half: go above if there's room, so Next can be pressed
-      const typing = touch.matches && el.contains(document.activeElement) && top - pad - gap - h > 8;
-      const up = tabs.contains(el) || typing || bottom + pad + gap + h > tabsTop - 8;
-      // 手機橫放時上下都放不下:寧可蓋到一點,也要整張卡片都看得到
-      // With the phone on its side neither spot is tall enough: overlap a little, but keep the whole card visible
-      const y = Math.max(Math.min(up ? top - pad - gap - h : bottom + pad + gap, app.height - h - 8), 8);
+      const head = rect($(".brand-header")).bottom - app.top, tabsTop = rect(tabs).top - app.top;
+      const under = bottom + pad + gap, above = top - pad - gap - h, fits = (end) => under + h + 8 <= Math.min(end, seen);
+      const up = tabs.contains(el) || (typing
+        ? !fits(seen) && rect(document.activeElement).bottom - app.top > seen - h - 16
+        : !fits(tabsTop) && (above >= head || (!fits(seen) && (above >= 8 || top > seen - bottom))));
+      // 左右盡量對齊目標,但整張卡片都要看得到;箭頭指著目標的中間
+      // It lines up with the target as far as the screen's edges allow (the whole card stays visible); the arrow points at the target's middle
+      const y = Math.max(Math.min(up ? above : under, seen - h - 8), 8);
       const x = Math.min(Math.max(mid - w / 2, 14), app.width - w - 14);
       Object.assign(card.style, { left: x + "px", top: y + "px" });
       card.style.setProperty("--arrow", mid - x + "px");
       card.classList.toggle("up", up);
-      // 目標躲在標題圖或分頁列後面就捲回來 / scroll the target back if it hides behind the banner or the tab bar
-      if (view.contains(el)) {
-        if (top - pad < head) scroller.scrollTop -= head - top + pad;
-        else if (bottom + pad > tabsTop) scroller.scrollTop += bottom + pad - tabsTop;
+      // 目標躲在標題圖或分頁列後面、或卡片沒有好位置,就捲一下(打字時瀏覽器自己會捲);放不下的高目標從上面開始,可以自己往下捲
+      // Scroll a bit if the target hides behind the banner or the tab bar, or the card has no good spot (while typing the
+      // browser scrolls by itself). A target too tall for the space starts at its top and can be scrolled by hand
+      if (view.contains(el) && !typing) {
+        const over = top - pad - head, end = bottom + pad - tabsTop, low = fits(tabsTop) || above >= head ? end : under + h + 8 - tabsTop;
+        if (over < 0) scroller.scrollTop += Math.max(over, Math.min(end, 0));
+        else if (low > 0) scroller.scrollTop += Math.min(low, over);
       }
       spotLoop = requestAnimationFrame(tick);
     };
     tick();
   }
-
-  // 結束教學(completed = 做完 / 略過),記住已經看過 / end the tutorial (completed or skipped) and remember it
-  async function endTutorial(completed) {
-    state.tut = null;
-    spot.hidden = true;
-    document.documentElement.classList.remove("touring");
-    clearRing();
-    $("#tutorial").hidden = true;
-    ui.tour = null;
-    rememberTour();
-    setRoot(completed ? "tutorialDone" : "home");
-    await clearPractice();                      // 先清掉練習資料,首頁才不會出現 / first, so Home doesn't show them
-    return render();
-  }
-  // 在背景記住,不讓使用者等;離線就過幾秒再試 / saved in the background so nobody waits; when offline, try again a few seconds later
-  const rememberTour = () => API.setSettings({ tutorial_done: true }).catch(() => setTimeout(rememberTour, 5000));
-  // 卡片上的按鈕 / the card's buttons
-  $("#tutorial").addEventListener("click", (ev) => {
-    const b = ev.target.closest("[data-tut]");
-    if (!b) return;
-    tutDo({ back: tutBack, skip: () => endTutorial(false), next: tutNext }[b.dataset.tut]);
-  });
 
   // ---------- 開始 / start ----------
   // 載入畫面(熊貓 + 進度條)顯示 ms 毫秒 / show the loading screen for ms milliseconds
@@ -1000,8 +1105,8 @@
     state.stack = [{ name: "nameSetup", params: {} }];
     return render();
   }
-  // App 開啟:畫首頁;第一次用就先輸入名字,沒看過教學就去歡迎畫面
-  // App start: draw Home; first use → ask for a name; tutorial not done → welcome screen
+  // App 開啟:畫首頁;第一次用就先輸入名字,再到歡迎畫面
+  // App start: draw Home; first use → ask for a name, then the welcome screen
   // 載入畫面至少停 0.4 秒,才不會一閃而過(不再多等)
   // The loading screen stays at least 0.4 s so it doesn't just flash (no longer than that)
   async function start() {
@@ -1013,7 +1118,7 @@
     if (m) { if (m[1]) ui.cl.date = m[1]; state.stack = [{ name: "tasks", params: {} }]; }
     const r = await render();
     if (r && r.needs_name) await tryTo(askName);
-    else if (r && !r.tutorial_done) { state.stack = [{ name: "welcome", params: {} }]; await render(); }
+    else if (r && r.needs_welcome) { state.stack = [{ name: "welcome", params: {} }]; await render(); }
     await minWait;
     $("#loading").hidden = true;
   }
@@ -1032,7 +1137,7 @@
     }
   }
   // 自動重畫:回到 App 時(always,桌面小工具可能剛勾掉任務),或換了一天。
-  // 正在做事就不畫(表單、教學、確認視窗、存檔、打字);換日的話之後再試
+  // 正在做事就不畫(表單、導覽、確認視窗、存檔、打字);換日的話之後再試
   // Redraw by itself: on coming back to the app (always: the widget may have just ticked a task) or on a
   // new day. Not while the user is busy (form, tour, pop-up, saving, typing); a new day is tried again later
   function wake(always) {

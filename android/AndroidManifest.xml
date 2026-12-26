@@ -11,8 +11,11 @@
     <application android:name="com.chaquo.python.android.PyApplication" tools:replace="android:name">
         <!-- 手機換深色模式、字體大小、語言或分割畫面時,不要重開畫面(不然填到一半的表單會不見)
              Don't restart the screen when the phone changes dark mode, font size, language or
-             split screen (a half-filled form would be lost). The first four are Briefcase's own. -->
+             split screen (a half-filled form would be lost). The first four are Briefcase's own.
+             portrait:固定直放。橫放又打開鍵盤時,放不下正在打字的欄位
+             portrait: always upright. Sideways with the keyboard open, the field being typed in doesn't fit -->
         <activity android:name="org.beeware.android.MainActivity"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|density|locale|layoutDirection|keyboard|navigation|mcc|mnc"
             tools:replace="android:configChanges" />
         <receiver android:name="trackly.alarms.AlarmReceiver" android:exported="true">

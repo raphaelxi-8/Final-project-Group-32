@@ -10,6 +10,7 @@ import db
 
 from . import panda
 from .icons import cat_glyph
+from .onboarding import ideas
 from .ui import (CHECK_MARK, IMG, TRASH_ICON, Ctx, Form, check_box, esc, fmt_date, form, next_step, nl,
     panda_img, pressed, primary, screen, title_row)
 
@@ -173,8 +174,8 @@ def task_form(c, p):
     return f"""<div class="screen"><div class="form-card">
       {title_row(t("edit_task_title") if p.get("id") else t("new_task_title"))}
       <p class="note" style="margin:6px 0 0">{esc(t("task_form_note"))}</p>
-      <label class="field-label">{esc(t("task_name"))}</label>
-      <label class="row-input tut-name"><input data-bind="title" maxlength="80" value="{esc(d.get("title"))}" placeholder="{esc(t("task_name_ph"))}"><span class="chev">›</span></label>
+      <div class="tut-fields"><label class="field-label">{esc(t("task_name"))}</label>
+        <label class="row-input"><input data-bind="title" maxlength="80" value="{esc(d.get("title"))}" placeholder="{esc(t("task_name_ph"))}"><span class="chev">›</span></label>{ideas(c, "task", p)}</div>
       <label class="field-label">{esc(t("date"))}</label>
       <label class="row-input"><input type="date" data-bind="date"{min_date} value="{esc(d.get("date"))}"><span class="chev">›</span></label>
       <div class="two-col">

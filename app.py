@@ -15,10 +15,10 @@ URL map (each route just hands off to views or db; the real work happens there):
     POST /ui/mood          存今天心情 / save the day's mood            → db.set_mood
     POST /ui/settings      改設定 / change settings                    → db.set_settings
     POST /ui/category      加 / 改 / 刪一個自訂類別 / add, change or remove one custom category → db.*_category
-    POST /ui/practice      教學結束,刪掉練習資料 / the tour ended: delete practice records → db.clear_practice
-      (上面四個 toggle / mood / settings / category 可以順便帶 screen,回覆就附上重畫好的畫面 "view",手機少跑一趟)
-      (the four toggle / mood / settings / category may also send a screen; the reply then carries the redrawn screen as "view",
-       saving the phone a second round trip)
+    POST /ui/steps         新手清單:開、收起 / the first-steps list: open, put away → db.*_first_steps
+      (上面五個 toggle / mood / settings / category / steps 可以順便帶 screen,回覆就附上重畫好的畫面 "view",手機少跑一趟)
+      (the five toggle / mood / settings / category / steps may also send a screen; the reply then carries the redrawn screen
+       as "view", saving the phone a second round trip)
     GET  /photos/<檔名>     日記照片、頭像 / journal photos and avatar
     /api/...               資料的讀寫,一律 JSON / data read-write, always JSON → db.py(詳細欄位見 / fields in API.md)
 
@@ -194,11 +194,28 @@ def ui_category():
     return with_view(data, lambda: {"settings": db.remove_category(data.get("key"), data["remove"])})
 
 
-@app.post("/ui/practice")
-def ui_practice():
-    """教學結束(或重新開始):刪掉練習時存的資料,{"tour": 這次教學的代號}
-    The tutorial ended (or starts over): delete what was saved for practice, {"tour": this tour's code}."""
-    return jsonify({"deleted": db.clear_practice(str(body().get("tour") or "") or None)})
+# 新手清單的按鈕 → 要做的事 / the first-steps list's buttons → what they do
+STEP_ACTIONS = {
+    "start": db.start_first_steps,                               # 開一張新的 / open a fresh list
+    "look": lambda: db.tick_step("look"),                        # 外觀這樣就好,不用改 / happy with the look as it is
+    "close": db.close_first_steps,                               # 收起來 / put it away
+    "remove": lambda: db.close_first_steps(remove=True),         # 收起來,為它新增的也刪掉 / put it away and delete what was added for it
+}
+
+
+@app.post("/ui/steps")
+def ui_steps():
+    """新手清單:{"do": 上面其中一個},可順便重畫畫面
+    The first-steps list: {"do": one of the above}, optionally redrawing a screen too."""
+    data = body()
+    do = data.get("do")
+    if not isinstance(do, str) or do not in STEP_ACTIONS:
+        raise ValueError("Invalid request")
+
+    def action():
+        STEP_ACTIONS[do]()
+        return {"first_steps": db.get_settings()["first_steps"]}
+    return with_view(data, action)
 
 
 @app.get("/photos/<path:name>")

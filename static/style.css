@@ -113,6 +113,8 @@ html, body { height: 100%; overflow: hidden; }
 /* overscroll none: a screen that fits doesn't stretch / bounce when you drag it */
 #scroller { height: 100%; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 #scroller::-webkit-scrollbar { display: none; }
+/* 捲到某個欄位時,不要停在標題圖或分頁列後面 / scrolling to a field never leaves it behind the banner or the tab bar */
+#scroller { scroll-padding: min(88px, 15vw) 0 calc(var(--nav-h) + 12px + env(safe-area-inset-bottom)); }
 /* 標題圖:淺色 / 深色各一張,照原本的比例顯示(不壓扁);貼著螢幕最上緣,鏡頭挖孔剛好落在中間的空白處
    The banner: one picture for light mode, one for dark, shown in its own proportions (never squashed). It
    touches the top edge of the screen, so a camera cutout falls on the empty middle of the picture */
@@ -320,6 +322,8 @@ input.box {
 .mood-row { display: flex; align-items: center; margin: 4px 0 6px; height: 44px; }
 .mood-row .label { flex: 1; padding-left: 6px; min-width: 0; white-space: nowrap; font: 400 16px var(--font-tc); }
 :root:lang(en) .mood-row .label { font-size: clamp(11px, 4.4cqi, 14px); }
+.faces { display: contents; }
+.mood-row .faces { display: flex; }          /* 導覽要亮它,所以要有框 / the tour lights it, so it needs a box */
 .mood-btn { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; margin-right: 2px; }
 .mood-btn { font-size: 27px; line-height: 1; }
 .mood-btn[aria-pressed="true"] { background: var(--soft); }
@@ -444,7 +448,7 @@ input.box {
 /* ---------- JOURNAL ---------- */
 .j-head { display: flex; justify-content: space-between; align-items: flex-start; }
 .j-head .actions { display: flex; gap: 8px; }
-.j-head .actions button { height: 44px; padding: 0 14px; border-radius: 16px; background: var(--soft); font: 400 14px var(--font-tc); }
+.j-head .actions button { white-space: nowrap; height: 44px; padding: 0 14px; border-radius: 16px; background: var(--soft); font: 400 14px var(--font-tc); }
 .month-label { color: var(--muted); font: 700 14px var(--font); letter-spacing: .5px; margin: 22px 0 10px; }
 .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 7px; }
 .week button { height: 58px; border-radius: 14px; background: var(--card); display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
@@ -501,15 +505,51 @@ input.box {
 .name-setup .avatar-grid { margin-top: 0; }
 .name-setup .avatar.big { margin: 12px auto 20px; }
 
-/* ---------- WELCOME / LOADING / TUTORIAL ---------- */
-.welcome { text-align: center; padding-top: 22px; }
-.welcome .tag { font: 700 22px var(--font-hand); color: var(--muted); margin-bottom: 22px; }
-.welcome .ph { width: 100%; aspect-ratio: 345 / 188; object-fit: cover; border-radius: 24px; }
-.welcome h1 { font: 700 28px var(--font); margin: 22px 0 8px; }
-.welcome .sub { color: var(--muted); font: 400 16px var(--font); margin: 0 0 18px; }
-.welcome .five { font: 400 14px var(--font-tc); margin-bottom: 38px; }
-.welcome .btn { justify-content: center; font: 700 17px var(--font); min-height: 54px; }
-.welcome .small { color: var(--muted); font: 400 12px/1.6 var(--font-tc); margin-top: 28px; }
+/* ---------- WELCOME / FIRST STEPS / LOADING / TUTORIAL ---------- */
+/* 名字、歡迎、完成:只用畫面上的按鈕往前走,底部分頁列先不出現
+   name, welcome and finished screens: their own buttons lead on, so the tab bar isn't there yet */
+#app:has(.name-setup, .welcome, .tut-done) nav.tabs { display: none; }
+#view:has(> .name-setup, > .welcome, > .tut-done) { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.welcome { text-align: center; padding-top: 12px; }
+.welcome .tag { font: 700 22px var(--font-hand); color: var(--muted); margin-bottom: 8px; }
+.welcome .ph { width: 100%; aspect-ratio: 345 / 120; object-fit: cover; border-radius: 24px; }
+.welcome h1 { font: 700 28px var(--font); margin: 16px 0 4px; }
+.welcome .sub { color: var(--muted); font: 400 16px var(--font); margin: 0 0 12px; }
+.welcome .five { font: 400 14px var(--font-tc); margin-bottom: 18px; }
+.welcome .steps { background: var(--card); border: 1px solid var(--soft); border-radius: 20px; padding: 4px 16px; margin-top: 10px; }
+.welcome .step { min-height: 36px; }
+.welcome .btn, .tut-done .btn { justify-content: center; font: 700 17px var(--font); min-height: 54px; }
+/* 矮的手機:圖片變窄,兩個按鈕才都看得到 / short phones: a flatter picture, so both buttons are in sight */
+@media (max-height: 700px) {
+  .welcome { padding-top: 4px; }
+  .welcome .ph { aspect-ratio: 345 / 56; }
+  .welcome h1 { font-size: 25px; margin-top: 10px; }
+  .welcome .five { margin-bottom: 12px; }
+}
+.welcome > .small { color: var(--muted); font: 400 12px/1.6 var(--font-tc); margin-top: 18px; }
+
+/* 新手清單:歡迎畫面、Home 最上面、完成畫面都用同樣的列 / the first-steps list: the same rows on welcome, on top of Home and on the finished screen */
+.step { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; text-align: left; font: 400 15px/1.3 var(--font-tc); }
+.step + .step { border-top: 1px solid var(--line); }
+.step .check { width: 20px; height: 20px; border-width: 1.5px; border-radius: 5px; }
+.step .check img { width: 22px; height: 22px; margin: -4px 0 0 1px; }
+.step .chev, .step .go { margin-left: auto; flex: none; color: var(--muted); }
+.step .go { background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 5px 12px; font: 700 13px var(--font-tc); }
+.step .made { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
+.step.next .name { font-weight: 700; }
+.steps-card { flex: none; padding: 8px 14px; margin-bottom: 12px; }
+.steps-card .step.done .name { color: var(--muted); text-decoration: line-through; }
+.steps-card .btn { margin: 6px 0; }
+.steps-head { display: flex; align-items: center; gap: 8px; }
+.steps-head b { flex: 1; font: 700 17px/1.3 var(--font-tc); }
+.steps-head .badge { font-size: 12px; padding: 3px 9px; }
+.steps-head .x { width: 40px; height: 40px; margin-right: -10px; color: var(--muted); }
+.steps-card .bar { margin: 0 0 4px; }
+/* 導覽中小卡片自己有五個勾,Home 上的清單先收起來 / the tour's own card shows the five ticks, so Home's list steps aside */
+.touring .steps-card { display: none; }
+/* 新表單裡的點子 / ideas in a new form */
+.ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ideas button { min-height: 40px; border-radius: 999px; padding: 0 14px; background: var(--soft); font: 500 13px var(--font-tc); }
 
 #loading {
   position: fixed; inset: 0; z-index: 100; background: #ece8f7 url("img/loading.jpg") center / cover no-repeat;
@@ -530,11 +570,11 @@ input.box {
   transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease;
 }
 #tut-spot { box-shadow: 0 0 0 200vmax rgba(18, 12, 38, .62); }
-/* 教學中:App 不能點,只有發光的目標(.tut-ring)和教學卡片可以 */
+/* 導覽中:App 不能點,只有發光的目標(.tut-ring)和小卡片可以 */
 /* tour mode: the app can't be tapped, only the glowing target (.tut-ring) and the tutorial card */
 .touring #scroller, .touring #tabs { pointer-events: none; }
 .touring .tut-ring, .touring .tut-ring * { pointer-events: auto; }
-/* 離線畫面的 ↻ 教學中也能點,才救得回來 / the offline screen's ↻ stays tappable during the tour so it can recover */
+/* 離線畫面的 ↻ 導覽中也能點,才救得回來 / the offline screen's ↻ stays tappable during the tour so it can recover */
 .touring [data-act=retry] { pointer-events: auto; }
 /* 導覽時熊貓不能摸(目標裡的也一樣,點牠就等於點目標);html 讓這條贏過上一條 */
 /* during the tour no panda can be petted (one inside the target passes the tap to the target);
@@ -547,12 +587,21 @@ html.touring .panda { pointer-events: none; cursor: default; }
   animation: tut-glow 1.4s ease-in-out infinite;
 }
 @keyframes tut-glow { 50% { opacity: .45; transform: scale(1.04); } }
+/* 在手機上打字時(卡片縮成一條)光圈不閃:一直重畫會讓每個字慢好幾倍。:where 讓下面的「跳一下」還是贏過這條
+   While typing on a phone (the card is one bar) the glow holds still: redrawing it all the time makes every
+   letter several times slower. ":where" lets the hop below still win over this rule */
+:where(#app:has(#tutorial.mini)) #tut-spot::after { animation: none; }
+/* 按錯地方時跳一下 / a hop when something else was pressed */
+#tut-spot.nudge::after { animation: tut-nudge .55s ease-out 1; }
+@keyframes tut-nudge { 25% { transform: scale(1.12); } 50% { transform: scale(.97); } 75% { transform: scale(1.06); } }
 /* 小卡片:指著亮起來的地方;位置(left / top / --arrow)由 app.js 算 / the small card pointing at the lit thing; app.js works out left / top / --arrow */
 #tutorial {
   position: fixed; z-index: 35; width: min(300px, calc(100% - 28px));
   background: var(--card); border-radius: 20px; padding: 14px 16px 12px;
   box-shadow: 0 16px 40px rgba(20, 10, 60, .35); transition: left .25s ease, top .25s ease;
 }
+/* 深色模式:卡片亮一點,才看得出來 / dark mode: a lighter card, so it stands out */
+:root[data-theme="dark"] #tutorial { --empty: #7a7099; background: var(--soft-2); box-shadow: 0 0 0 1px var(--muted), 0 16px 40px rgba(0, 0, 0, .5); }
 #tutorial::after {
   content: ""; position: absolute; left: clamp(22px, var(--arrow, 50%), calc(100% - 22px)); top: -7px;
   width: 16px; height: 16px; margin-left: -8px; background: inherit; border-radius: 4px; transform: rotate(45deg);
@@ -562,14 +611,26 @@ html.touring .panda { pointer-events: none; cursor: default; }
 #tutorial .h b { font: 700 calc(17px * var(--zoom, 1))/1.3 var(--font-tc); }
 #tutorial p { font: 400 calc(15px * var(--zoom, 1))/1.5 var(--font-tc); margin: 2px 0 10px; }
 #tutorial .acts { display: flex; align-items: center; gap: 6px; min-height: 44px; }
-#tutorial .dots { display: flex; gap: 5px; margin-right: auto; }
-#tutorial .dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--soft-2); transition: width .2s; }
-#tutorial .dots i.on { width: 18px; background: var(--accent); }
+/* 清單的五個勾:ok = 做好了,on = 正在做 / the list's five ticks: ok = done, on = doing it now */
+#tutorial .ticks { display: flex; gap: 5px; margin-right: auto; }
+#tutorial .ticks i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--empty, var(--soft-2)); display: grid; place-items: center; }
+#tutorial .ticks .on { border-color: var(--accent); }
+#tutorial .ticks .ok { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+#tutorial .ticks svg { width: 12px; height: 12px; }
 #tutorial button { min-height: 44px; border-radius: 14px; font: 500 14px var(--font-tc); }
-#tutorial .skip { color: var(--muted); padding: 0 8px; margin: -6px -8px -6px 0; }
+#tutorial .later { color: var(--muted); padding: 0 8px; margin: -6px -8px -6px 0; flex: none; }
 #tutorial .prev { color: var(--muted); padding: 0 10px; }
 #tutorial .next { background: var(--accent); color: var(--accent-ink); padding: 0 20px; font-weight: 700; }
+#tutorial .next[aria-disabled=true] { opacity: .4; }
+/* 手機打字時鍵盤很佔位子,只留一條:「晚點再做」和「下一步」
+   while typing on a phone the keyboard takes a lot of room, so one bar is left: Later and Next */
+#tutorial.mini { display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; }
+#tutorial.mini b, #tutorial.mini p, #tutorial.mini .ticks { display: none; }
+#tutorial.mini .later { margin: 0 0 0 -8px; }
 #tutorial .tap-hint { font: 700 14px var(--font-tc); white-space: nowrap; padding: 0 6px; }
+/* 卡片在目標下面時,手指往上指 / when the card is under its target, the finger points up */
+#tutorial .finger { display: inline-block; }
+#tutorial:not(.up) .finger { transform: rotate(180deg); }
 
 
 /* =====================================================================
@@ -727,12 +788,15 @@ h3.group { font: 700 13px var(--font-tc); color: var(--muted); margin: 22px 4px 
 .sticky-note { display: flex; flex-direction: column; gap: 4px; }
 .sticky-note .more { align-self: flex-end; font-size: 11px; color: #766c91; }
 
-/* ---- tutorial: the finished screen ---- */
+/* ---- first steps: the finished screen ---- */
 @media (prefers-reduced-motion: reduce) { #tut-spot, #tut-spot::after, #tutorial { animation: none !important; transition: none; } }
 .tut-done { text-align: center; padding-top: 10px; }
 .tut-done .confetti { font-size: 24px; letter-spacing: 2px; white-space: nowrap; margin-bottom: 8px; }
 .tut-done .panda { width: 96px; height: 60px; object-fit: contain; margin: 0 auto 6px; }
 .tut-done h1 { font: 700 24px var(--font-tc); margin: 6px 0 6px; }
+.tut-done .steps { padding: 4px 16px; margin: 16px 0 22px; }
+.tut-done .step .made { min-width: 56px; }
+.tut-done .undo { min-height: 44px; margin-top: 12px; padding: 0 16px; color: var(--muted); font: 400 14px var(--font-tc); text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---- avatar choices: panda, cozy photo, or upload your own ---- */
 .avatar-grid.three { grid-template-columns: repeat(3, 1fr); gap: 10px; }

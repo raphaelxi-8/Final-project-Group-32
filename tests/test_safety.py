@@ -34,7 +34,7 @@ BODIES = {
     "/ui/mood": {"date": DAY, "mood": "happy"},
     "/ui/settings": {"settings": {"theme": "dark"}},
     "/ui/category": {"key": "task_categories", "add": "Club"},
-    "/ui/practice": {"tour": "abc"},
+    "/ui/steps": {"do": "start"},
     "/api/expenses": EXPENSE,
     "/api/expenses/<int:expense_id>": {**EXPENSE, "title": "Dinner"},
     "/api/tasks": TASK,
@@ -174,6 +174,12 @@ def test_settings_changed_at_once_are_all_kept(client, slow_checks):
     at_once(lambda item: db.set_settings(dict([item])), list(changes.items()))
     saved = db.get_settings()
     assert {key: saved[key] for key in changes} == changes
+
+
+def test_first_steps_ticked_at_once_are_all_kept(client, slow_checks):
+    db.start_first_steps()
+    at_once(db.tick_step, db.FIRST_STEPS)
+    assert set(db.get_settings()["first_steps"]) == set(db.FIRST_STEPS)
 
 
 @pytest.mark.parametrize("key", ["expense_categories", "task_categories"])
