@@ -5,7 +5,11 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- 準時的鬧鐘:Android 13+ 用 USE_EXACT_ALARM(安裝就允許),12 用 SCHEDULE_EXACT_ALARM;沒有的話提醒最多晚 10 分鐘
+         Exact alarms: Android 13+ uses USE_EXACT_ALARM (allowed on install), 12 uses SCHEDULE_EXACT_ALARM;
+         without them reminders can be 10 minutes late -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <!-- PyApplication:App 關著時(鬧鐘、小工具)也能啟動 Python
          PyApplication: starts Python even when the app is closed (alarms, widget) -->
     <application android:name="com.chaquo.python.android.PyApplication" tools:replace="android:name">

@@ -62,8 +62,8 @@ def schedule_next(context):
     alarm = context.getSystemService(Context.ALARM_SERVICE)
     pending = PendingIntent.getBroadcast(context, 0, _receiver_intent(context), FLAGS)
     millis = int(event.when.timestamp() * 1000)
-    # 準時鬧鐘要權限(Android 12+);沒有就用 10 分鐘內的時間窗
-    # Exact alarms need permission on Android 12+; without it, use a 10-minute window
+    # 準時鬧鐘要權限(Android 12+,見 AndroidManifest.xml);萬一沒有就用 10 分鐘內的時間窗
+    # Exact alarms need permission on Android 12+ (see AndroidManifest.xml); just in case it's missing, use a 10-minute window
     if Build.VERSION.SDK_INT < 31 or alarm.canScheduleExactAlarms():
         alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pending)
     else:

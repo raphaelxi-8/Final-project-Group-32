@@ -23,6 +23,7 @@ import categories
 from i18n import Translator
 
 LEAD = timedelta(minutes=30)        # 任務開始前多久提醒 / how long before a task starts it pings
+WAKE_UP = timedelta(minutes=1)      # 鬧鐘叫醒 App 要一點時間,這麼久以內還算「現在開始」/ waking the app takes a moment; within this it still "starts now"
 LATE_OK = timedelta(minutes=15)     # 中午提醒最多晚多久還發 / how late the nudge may still show
 
 # 小工具每一列左邊小圓點的顏色(比 App 的類別膠囊深一點,在淺色卡片上才看得到)
@@ -105,9 +106,9 @@ def due_now(tasks, settings, now, shown):
         if not _pingable(x):
             continue
         start = _at(x["date"], x["start"])
-        # 開始前 30 分鐘到開始之間都可以發(鬧鐘晚了一點也沒關係)
-        # Anywhere from 30 min before up to the start (fine if the alarm was a bit late)
-        if start - LEAD <= now <= start:
+        # 開始前 30 分鐘到剛開始之間都可以發(鬧鐘晚了一點也沒關係)
+        # Anywhere from 30 min before until just after the start (fine if the alarm was a bit late)
+        if start - LEAD <= now < start + WAKE_UP:
             # 無條件進位:08:30:00.1 還是「30 分鐘」/ round up: 08:30:00.1 still says "30 min"
             mins = math.ceil((start - now).total_seconds() / 60)
             notices.append(Notice(f"task:{x['id']}:{x['date']}T{x['start']}", x["title"],

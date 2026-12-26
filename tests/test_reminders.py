@@ -1,6 +1,7 @@
 """Tests for trackly/reminders.py: when pings and the midday nudge are due, their texts,
 and the rows the home-screen widget shows. Plain Python, no Android needed."""
 from datetime import datetime
+from pathlib import Path
 
 from trackly import reminders
 
@@ -87,6 +88,28 @@ def test_due_now_tolerates_lateness_once():
 def test_ping_at_start_says_now():
     [notice] = reminders.due_now([task(1)], ON, datetime(2026, 11, 28, 9, 0), set())
     assert notice.text == "09:00 現在開始"
+
+
+def test_ping_at_start_survives_a_slow_wake_up():
+    """Android 叫醒 App 要一點時間,所以鬧鐘響時總是已經過了開始時間一下下
+    Waking the app takes Android a moment, so the alarm always lands just after the start."""
+    for late in (datetime(2026, 11, 28, 9, 0, 1, 500000), datetime(2026, 11, 28, 9, 0, 59)):
+        [notice] = reminders.due_now([task(1)], ON, late, set())
+        assert notice.text == "09:00 現在開始"
+        assert reminders.due_now([task(1)], ON, late, {notice.key}) == []
+
+
+def test_the_app_may_set_exact_alarms():
+    """Android 13+ 要 USE_EXACT_ALARM 才會自動允許準時鬧鐘,不然提醒最多會晚 10 分鐘
+    Android 13+ only allows exact alarms by itself with USE_EXACT_ALARM; without it reminders can be 10 minutes late."""
+    manifest = (Path(reminders.__file__).parents[1] / "android" / "AndroidManifest.xml").read_text(encoding="utf-8")
+    assert '"android.permission.USE_EXACT_ALARM"' in manifest
+    assert '"android.permission.SCHEDULE_EXACT_ALARM"' in manifest
+
+
+def test_one_thing_left_is_singular_in_english():
+    [notice] = reminders.due_now([task(1, start="")], {**ON, "language": "en"}, datetime(2026, 11, 28, 12, 0), set())
+    assert "1 thing " in notice.text
 
 
 def test_late_nudge_within_15_min_only():

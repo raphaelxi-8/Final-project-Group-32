@@ -519,7 +519,7 @@ EN.update({
     "notif_sub": "At this time each day, if tasks are left, Trackly nudges you. Also turns task reminders on or off.",
     "ping_text": lambda start, mins: f"Starts at {start} (in {mins} min)" if mins else f"Starts now ({start})",
     "nudge_title": "Halfway through the day",
-    "nudge_text": lambda n: f"You still have {n} things to do today 💪",
+    "nudge_text": lambda n: f"You still have {n} thing{'' if n == 1 else 's'} to do today 💪",
     "widget_all_done": "All done today 🎉",
     "widget_no_tasks": "No tasks today",
     # 不用 strftime:它會跟著手機的語系走

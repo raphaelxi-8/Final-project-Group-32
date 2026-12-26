@@ -100,6 +100,8 @@ Android-only extras:
 
 Gotchas:
 - Chaquopy `static_proxy` classes can't call the Java parent through `super()`.
+- Exact alarms need `USE_EXACT_ALARM` (Android 13+) in the manifest, or reminders come up to 10 minutes late. An alarm
+  always lands just after its time: `reminders.WAKE_UP` allows for that.
 - A Python `int` put into an Intent extra becomes a Java `long`.
 - Receivers must catch everything, because an exception there kills the whole app.
 - After changing `android/` or `pyproject.toml`: `rm -rf build/trackly/android && briefcase create android`.
